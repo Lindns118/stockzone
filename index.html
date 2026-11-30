@@ -5529,6 +5529,7 @@ function buildEnCoursHTML(zoneFilter){
       </div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <button onclick="openReception('${c.id}')" style="flex:1;padding:10px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">✅ Livré</button>
+        <button onclick="openEditCommande('${c.id}')" style="padding:10px 14px;border:1.5px solid var(--gray2);border-radius:10px;background:#fff;font-size:14px;cursor:pointer;font-family:inherit" title="Modifier la commande">✏️</button>
         <button onclick="cancelCommande('${c.id}')" style="padding:10px 14px;border:1.5px solid var(--gray2);border-radius:10px;background:#fff;color:var(--red);font-size:14px;cursor:pointer;font-family:inherit" title="Annuler la commande">🗑</button>
       </div>
     </div>`;
@@ -5561,7 +5562,8 @@ function openReception(id){
   const sizes=sized?getProductSizes(p):[];
   box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto">
     <div style="font-size:17px;font-weight:800">✅ Réception</div>
-    <div style="font-size:13px;color:var(--text2);margin:2px 0 14px">${esc(c.name)}${c.fournisseur?' · '+esc(c.fournisseur):''} — commandé : ${r2(c.qty)} ${esc(c.unit||'')}</div>
+    <div style="font-size:13px;color:var(--text2);margin:2px 0 ${p?14:8}px">${esc(c.name)}${c.fournisseur?' · '+esc(c.fournisseur):''} — commandé : ${r2(c.qty)} ${esc(c.unit||'')}</div>
+    ${p?'':`<div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:10px;padding:10px;font-size:12px;color:#9a3412;margin-bottom:12px">⚠ « ${esc(c.name)} » n'existe pas dans ${esc(zd?.name||'cette zone')} : un <b>nouveau produit</b> sera créé.<br><button id="rc-fix" style="margin-top:6px;padding:6px 10px;border:none;border-radius:8px;background:#ea580c;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">✏️ Corriger le produit</button></div>`}
     <label class="fl">Date de réception</label><input type="date" id="rc-date" class="fi" value="${today()}" style="margin-bottom:10px">
     ${sized?`<label class="fl">Quantités reçues par taille <span id="rc-sum" style="font-weight:400;text-transform:none"></span></label>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">${sizes.map(sz=>`<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;font-weight:600;color:var(--text2)">${esc(sz)}<input type="number" class="fi rc-sz" data-sz="${esc(sz)}" min="0" inputmode="numeric" value="${(c.sizes||{})[sz]||''}" placeholder="0" style="width:56px;text-align:center;padding:6px 4px" oninput="rcSum()"></label>`).join('')}</div>`
@@ -5574,6 +5576,7 @@ function openReception(id){
   document.body.appendChild(box);
   if(sized) rcSum();
   box.querySelector('#rc-cancel').onclick=()=>box.remove();
+  const fix=box.querySelector('#rc-fix'); if(fix) fix.onclick=()=>{box.remove();openEditCommande(c.id);};
   box.onclick=e=>{if(e.target===box)box.remove();};
   box.querySelector('#rc-ok').onclick=()=>{
     const date=box.querySelector('#rc-date').value||today();
@@ -5591,6 +5594,76 @@ function openReception(id){
     toast(`✅ ${c.name} : +${r2(qty)} ${c.unit||''} ajouté au stock (${r2(prod.qty)})`,'success');
   };
 }
+function openEditCommande(id){
+  const c=(S.livraisonsEnCours||[]).find(x=>x.id===id); if(!c||c.status!=='encours') return;
+  const box=document.createElement('div');
+  box.id='ecmd-box';
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:16px';
+  const zoneOpts=Object.entries(S.zones).map(([k,z])=>`<option value="${k}"${k===c.zone?' selected':''}>${z.icon||''} ${esc(z.name)}</option>`).join('');
+  box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto">
+    <div style="font-size:17px;font-weight:800;margin-bottom:12px">✏️ Modifier la commande</div>
+    <label class="fl">Zone</label><select id="ec-zone" class="fi" style="margin-bottom:10px">${zoneOpts}</select>
+    <label class="fl">Produit</label>
+    <input id="ec-name" class="fi" list="ec-dl" maxlength="100" autocomplete="off" value="${esc(c.name)}" style="margin-bottom:4px">
+    <datalist id="ec-dl"></datalist>
+    <div id="ec-hint" style="font-size:12px;margin-bottom:10px"></div>
+    <div id="ec-qty-wrap"></div>
+    <label class="fl">Prix unitaire</label>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="number" id="ec-prix" class="fi" min="0" step="0.01" inputmode="decimal" value="${c.prix>0?c.prix:''}" placeholder="0,00"><span id="ec-dev">${DEVISE_SYM[c.devise||'EUR']||c.devise}</span></div>
+    <label class="fl">Fournisseur</label><input id="ec-four" class="fi" maxlength="100" value="${esc(c.fournisseur||'')}" style="margin-bottom:10px" autocomplete="off">
+    <div class="form-row">
+      <div class="fg"><label class="fl">Date de commande</label><input type="date" id="ec-dcmd" class="fi" value="${(c.dateCommande||'').slice(0,10)}"></div>
+      <div class="fg"><label class="fl">Livraison prévue</label><input type="date" id="ec-dprev" class="fi" value="${(c.datePrevue||'').slice(0,10)}"></div>
+    </div>
+    <button id="ec-ok" class="btn-primary" style="margin-top:6px">💾 Enregistrer</button>
+    <button id="ec-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
+  </div>`;
+  document.body.appendChild(box);
+  const $=sel=>box.querySelector(sel);
+  const find=()=>{const zd=S.zones[$('#ec-zone').value];const n=$('#ec-name').value.trim().toLowerCase();return zd&&n?zd.products.find(x=>x.name.toLowerCase()===n):null;};
+  let lastKey=null;
+  const refresh=()=>{
+    const zd=S.zones[$('#ec-zone').value];
+    $('#ec-dl').innerHTML=(zd?.products||[]).map(x=>`<option value="${esc(x.name)}">`).join('');
+    const p=find(), n=$('#ec-name').value.trim();
+    $('#ec-hint').innerHTML=!n?'':p?`<span style="color:#16a34a">✓ Produit existant${p.unit?' · '+esc(p.unit):''} · stock ${r2(p.qty)}</span>`:`<span style="color:#ea580c">⚠ Produit introuvable dans cette zone : il sera créé à la réception</span>`;
+    const key=p&&p.sized?'sz:'+p.id:'qty';
+    if(key===lastKey) return; lastKey=key;
+    if(p&&p.sized){
+      $('#ec-qty-wrap').innerHTML=`<label class="fl">Quantités par taille <span id="ec-sum" style="font-weight:400;text-transform:none"></span></label>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">${getProductSizes(p).map(sz=>`<label style="display:flex;flex-direction:column;align-items:center;font-size:11px;font-weight:600;color:var(--text2)">${esc(sz)}<input type="number" class="fi ec-sz" data-sz="${esc(sz)}" min="0" inputmode="numeric" value="${(c.sizes||{})[sz]||''}" placeholder="0" style="width:56px;text-align:center;padding:6px 4px"></label>`).join('')}</div>`;
+      const sum=()=>{$('#ec-sum').textContent='— total '+[...box.querySelectorAll('.ec-sz')].reduce((a,i)=>a+Math.max(0,parseInt(i.value)||0),0);};
+      box.querySelectorAll('.ec-sz').forEach(i=>i.oninput=sum); sum();
+    } else {
+      $('#ec-qty-wrap').innerHTML=`<label class="fl">Quantité</label><input type="number" id="ec-qty" class="fi" min="0" step="any" value="${c.qty}" style="margin-bottom:10px">`;
+    }
+  };
+  $('#ec-zone').onchange=refresh; $('#ec-name').oninput=refresh; refresh();
+  $('#ec-cancel').onclick=()=>box.remove();
+  box.onclick=e=>{if(e.target===box)box.remove();};
+  $('#ec-ok').onclick=()=>{
+    const name=$('#ec-name').value.trim().slice(0,100);
+    if(!name){toast('⚠ Nom du produit manquant','error');return;}
+    const zone=$('#ec-zone').value, p=find();
+    let qty,sizes=null;
+    if(p&&p.sized){
+      sizes={};box.querySelectorAll('.ec-sz').forEach(i=>{const q=Math.max(0,parseInt(i.value)||0);if(q>0)sizes[i.dataset.sz]=q;});
+      qty=Object.values(sizes).reduce((a,v)=>a+v,0);
+    } else qty=Math.max(0,parseFloat($('#ec-qty').value)||0);
+    if(!qty){toast('⚠ Quantité invalide','error');return;}
+    const prix=Math.max(0,parseFloat($('#ec-prix').value)||0);
+    c.zone=zone; c.name=p?p.name:name; c.pid=p?p.id:null;
+    if(p&&p.unit) c.unit=p.unit;
+    c.qty=qty; if(sizes) c.sizes=sizes; else delete c.sizes;
+    if(prix>0){c.prix=prix;c.devise=c.devise||(p&&getProductPrice(p)?.devise)||'EUR';} else {delete c.prix;delete c.devise;}
+    const four=$('#ec-four').value.trim().slice(0,100); if(four) c.fournisseur=four; else delete c.fournisseur;
+    const dc=$('#ec-dcmd').value; if(dc) c.dateCommande=dc;
+    const dp=$('#ec-dprev').value; if(dp) c.datePrevue=dp; else delete c.datePrevue;
+    save(); box.remove(); refreshAfterEnCoursChange();
+    toast(`✅ Commande modifiée : ${c.name}`,'success');
+  };
+}
+
 function rcSum(){
   const t=[...document.querySelectorAll('#recep-box .rc-sz')].reduce((a,i)=>a+Math.max(0,parseInt(i.value)||0),0);
   const el=document.getElementById('rc-sum'); if(el) el.textContent=`— total ${t}`;
