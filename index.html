@@ -3077,6 +3077,74 @@ function undoAttributionStock(attr){
     } else product.qty=r2(product.qty+back);
   });
 }
+// Compare les distributions (attributions) avec les lignes "don" de l'historique des produits
+function auditDons(since){
+  const zd=S.zones.vetements; const out=[];
+  if(!zd) return out;
+  (S.attributions||[]).forEach(a=>{
+    if(!Array.isArray(a.items)||a.preInventory||!a.date||a.date.slice(0,10)<since) return;
+    const who=(a.person||'').toLowerCase();
+    a.items.forEach(it=>{
+      const p=zd.products.find(x=>x.id===it.productId);
+      const given=parseFloat(it.qty)||0;
+      if(!p||!(given>0)) return;
+      const recs=p.history.filter(h=>h.type==='don'&&h.date===a.date&&(h.person||'').toLowerCase()===who&&(h.size||null)===(it.size||null));
+      const inscrit=recs.reduce((t,h)=>t+(h.qty||0),0);
+      out.push({attr:a,item:it,p,given,inscrit,manque:r2(Math.max(0,given-inscrit)),rec:recs[0]||null});
+    });
+  });
+  return out.sort((x,y)=>x.attr.date.localeCompare(y.attr.date));
+}
+function openCheckDons(){
+  const box=document.createElement('div');
+  box.id='chkdons-box';
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:12px';
+  box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:18px;width:100%;max-width:520px;max-height:92vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:17px;font-weight:800">🔍 Vérifier les dons</div><button id="cd-x" class="m-close">✕</button></div>
+    <div style="font-size:12px;color:var(--text2);margin:4px 0 10px">Compare chaque distribution avec l'historique des articles. Un don manquant (stock à 0 ou insuffisant au moment du don) n'est pas compté dans les Stats.</div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><label class="fl" style="margin:0">Depuis le</label><input type="date" id="cd-since" class="fi" value="${new Date().getFullYear()}-09-01" style="flex:1"></div>
+    <div id="cd-res"></div>
+  </div>`;
+  document.body.appendChild(box);
+  box.querySelector('#cd-x').onclick=()=>box.remove();
+  box.onclick=e=>{if(e.target===box)box.remove();};
+  box.querySelector('#cd-since').onchange=()=>renderCheckDons();
+  renderCheckDons();
+}
+function renderCheckDons(){
+  const el=document.getElementById('cd-res'); if(!el) return;
+  const since=document.getElementById('cd-since').value||'2000-01-01';
+  const all=auditDons(since);
+  const miss=all.filter(r=>r.manque>0);
+  const nDist=new Set(all.map(r=>r.attr.id)).size;
+  const totMiss=miss.reduce((t,r)=>t+r.manque,0);
+  if(!all.length){el.innerHTML='<p class="tbl-empty">Aucune distribution sur cette période.</p>';return;}
+  el.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px">
+      <div style="flex:1;background:var(--gray);border-radius:10px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800">${nDist}</div><div style="font-size:11px;color:var(--text2)">distributions</div></div>
+      <div style="flex:1;background:${miss.length?'#fff7ed':'#f0fdf4'};border-radius:10px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800;color:${miss.length?'#ea580c':'#16a34a'}">${miss.length}</div><div style="font-size:11px;color:var(--text2)">articles incomplets</div></div>
+      <div style="flex:1;background:${miss.length?'#fff7ed':'#f0fdf4'};border-radius:10px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800;color:${miss.length?'#ea580c':'#16a34a'}">${r2(totMiss)}</div><div style="font-size:11px;color:var(--text2)">pièces non comptées</div></div>
+    </div>
+    ${miss.length?`<div class="tbl-wrap" style="margin-bottom:10px"><table class="conso-tbl"><thead><tr><th>Date</th><th>Article</th><th class="num">Manque</th><th>Personne</th></tr></thead><tbody>
+      ${miss.map(r=>`<tr><td style="white-space:nowrap">${_fdFr(r.attr.date.slice(0,10))}</td><td>${esc(r.p.name)}${r.item.size?' '+esc(r.item.size):''}</td><td class="num hi">${r2(r.manque)}<div style="font-size:10px;font-weight:400;color:var(--text2)">sur ${r2(r.given)}</div></td><td style="font-size:12px">${esc(r.attr.person||'')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">La correction inscrit les pièces manquantes comme <b>« hors stock (non inventorié) »</b> à la date du don : elles comptent comme distribuées dans les Stats. <b>Le stock actuel ne change pas.</b></div>
+      <button id="cd-fix" class="btn-primary">✅ Inscrire les ${r2(totMiss)} pièce(s) manquante(s)</button>`
+    :`<div style="background:#f0fdf4;border-radius:10px;padding:12px;font-size:13px;color:#166534">✅ Tous les dons de la période sont bien inscrits dans l'historique.</div>`}`;
+  const fix=document.getElementById('cd-fix');
+  if(fix) fix.onclick=async()=>{
+    const ok=await confirm2('Inscrire les dons manquants ?',`${miss.length} article(s), ${r2(totMiss)} pièce(s), marqués « hors stock ». Le stock actuel ne change pas.`,'Inscrire');
+    if(!ok) return;
+    const before=S.zones.vetements.products.map(p=>p.qty+'|'+JSON.stringify(p.sizes||{})).join(';');
+    miss.forEach(r=>{
+      if(r.rec){ r.rec.qty=r2(r.rec.qty+r.manque); r.rec.horsStock=r2((r.rec.horsStock||0)+r.manque); r.rec.corrige=true; }
+      else r.p.history.push({id:uid(),type:'don',date:r.attr.date,qty:r.manque,person:r.attr.person,size:r.item.size||undefined,horsStock:r.manque,corrige:true});
+    });
+    const after=S.zones.vetements.products.map(p=>p.qty+'|'+JSON.stringify(p.sizes||{})).join(';');
+    if(before!==after){toast('⚠ Erreur : stock modifié, rien n\'est enregistré','error');location.reload();return;}
+    save(); renderCheckDons();
+    toast(`✅ ${r2(totMiss)} pièce(s) inscrite(s) comme distribuée(s) — stock inchangé`,'success');
+  };
+}
 function recalcQty(product) {
   // Sort by full datetime DESC (last inserted wins)
   const invs = product.history
@@ -6999,6 +7067,7 @@ const VET_DONS_PER_PAGE = 10;
 
 function buildVetDonsTabHTML() {
   return `<div style="padding-bottom:80px">
+    <button onclick="openCheckDons()" style="width:100%;margin-bottom:8px;padding:10px;border-radius:10px;border:1.5px solid #7c3aed;background:#f5f3ff;color:#6d28d9;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">🔍 Vérifier les dons dans l'historique</button>
     <div style="display:flex;gap:8px;margin-bottom:8px">
       <input type="search" id="vd-search-person" placeholder="🔍 Personne…"
         oninput="_vetDonsQuery=this.value;_vetDonsPage=0;renderVetDonsList()"
