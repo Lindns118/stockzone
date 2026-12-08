@@ -7119,7 +7119,7 @@ function renderVetDonsList() {
   const years = [...new Set(allAttrs.map(a => (a.date||'').slice(0,4)).filter(Boolean))].sort((a,b)=>b-a);
 
   const filtered = allAttrs.filter(a => {
-    if (!(a.items||[]).length) return false;
+    if (!(a.items||[]).length && !(a.refused||[]).length && !(a.pending||[]).length) return false;
     const matchPerson = !qp || (a.person||'').toLowerCase().includes(qp);
     const matchArt = !qa || (a.items||[]).some(i => (i.name||'').toLowerCase().includes(qa));
     const matchYear = !_vetDonsYear || (a.date||'').startsWith(_vetDonsYear);
@@ -7289,7 +7289,7 @@ function exportDonsRecap() {
   const qa = _vetDonsArticleQuery.trim().toLowerCase();
   const allAttrs = (S.attributions||[]).slice().sort((a,b) => (a.date||'') > (b.date||'') ? 1 : -1);
   const data = allAttrs.filter(a => {
-    if (!(a.items||[]).length) return false;
+    if (!(a.items||[]).length && !(a.refused||[]).length && !(a.pending||[]).length) return false;
     const matchPerson = !qp || (a.person||'').toLowerCase().includes(qp);
     const matchArt = !qa || (a.items||[]).some(i => (i.name||'').toLowerCase().includes(qa));
     const matchYear = !_vetDonsYear || (a.date||'').startsWith(_vetDonsYear);
@@ -7728,7 +7728,7 @@ function buildSansTailleHTML(){
   if(!list.length) return `<div class="empty-state" style="padding:40px 0"><div class="ei">📏</div><h3>Toutes les tailles sont renseignées</h3><p>Aucun don d'article à tailles sans taille.</p></div>`;
   const byP={}; list.forEach((x,i)=>{(byP[x.p.id]=byP[x.p.id]||{p:x.p,rows:[]}).rows.push({...x,i});});
   return `<div style="padding-bottom:90px">
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">Dons d'articles à tailles enregistrés <b>sans taille</b> : ils apparaissent en « Sans taille » dans les récaps. Choisissez la taille (la taille connue de la personne est proposée), puis enregistrez.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">Dons d'articles à tailles enregistrés <b>sans taille</b> : ils apparaissent en « Sans taille » dans les récaps. Choisissez la taille (la taille connue de la personne est proposée), puis enregistrez. Si l'article n'a pas été remis : <b>⏳ Pas encore distribué</b> (il passe dans 📌 À distribuer) ou <b>✗ Non voulu</b>.</div>
     <button class="btn-primary" style="margin-bottom:12px" onclick="saveMissingSizes()">💾 Enregistrer les tailles choisies</button>
     ${Object.values(byP).map(g=>`<div style="background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;margin-bottom:10px">
       <div style="font-weight:800;font-size:15px;margin-bottom:4px">${esc(g.p.name)} <span style="font-size:12px;font-weight:500;color:var(--text2)">· ${g.rows.length} don(s)</span></div>
@@ -7737,6 +7737,8 @@ function buildSansTailleHTML(){
           <div style="font-size:11px;color:var(--text2)">${esc(x.a.packName||'Don')} du ${_fdFr((x.a.date||'').slice(0,10))}${x.suggest?` · taille connue : <b style="color:#7c3aed">${esc(x.suggest)}</b>`:''}</div></div>
         <select class="fi st-sel" data-i="${x.i}" style="width:92px;padding:7px 6px">
           <option value="">— taille —</option>
+          <option value="__pending">⏳ Pas encore distribué</option>
+          <option value="__refused">✗ Non voulu</option>
           ${getProductSizes(g.p).map(sz=>`<option value="${esc(sz)}"${sz===x.suggest?' selected':''}>${esc(sz)}</option>`).join('')}
         </select>
       </div>`).join('')}
@@ -7746,11 +7748,33 @@ function buildSansTailleHTML(){
 function _lastInvDateOf(p){
   return (p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop()||null;
 }
+// Annule un article donné : retire la ligne "don", remet en stock ce qui avait été retiré
+// (seulement si le don est postérieur au dernier inventaire), puis le passe en "à distribuer" ou "non voulu"
+function _cancelGiftItem(a,it,p,toPending){
+  const who=(a.person||'').toLowerCase();
+  const i=(p.history||[]).findIndex(h=>h.type==='don'&&h.date===a.date&&(h.person||'').toLowerCase()===who&&(h.size||null)===(it.size||null));
+  if(i>=0){
+    const h=p.history[i], taken=(h.qty||0)-(h.horsStock||0), li=_lastInvDateOf(p);
+    if(taken>0&&!a.preInventory&&(!li||new Date(a.date)>new Date(li))){
+      p.qty=r2(p.qty+taken);
+      if(it.size&&p.sizes) p.sizes[it.size]=(p.sizes[it.size]||0)+taken;
+    }
+    p.history.splice(i,1);
+  }
+  a.items=(a.items||[]).filter(x=>x!==it);
+  if(toPending) (a.pending=a.pending||[]).push({id:uid(),productId:it.productId,name:it.name,qty:it.qty,size:it.size||null});
+  else (a.refused=a.refused||[]).push({productId:it.productId,name:it.name,size:it.size||null});
+}
+// Supprime les distributions devenues vides (plus aucun article donné, à distribuer ou non voulu)
+function _dropEmptyAttributions(){
+  S.attributions=(S.attributions||[]).filter(a=>!Array.isArray(a.items)||a.items.length||(a.pending||[]).length||(a.refused||[]).length);
+}
 function saveMissingSizes(){
   const list=_missingSizeList(); let n=0;
   document.querySelectorAll('#vet-content .st-sel').forEach(sel=>{
     const x=list[+sel.dataset.i]; const sz=sel.value; if(!x||!sz) return;
     const {a,it,p}=x, who=(a.person||'').toLowerCase();
+    if(sz==='__pending'||sz==='__refused'){ _cancelGiftItem(a,it,p,sz==='__pending'); n++; return; }
     it.size=sz;
     // ligne "don" de l'historique : taille + stock de la taille si le don est postérieur au dernier inventaire
     const h=(p.history||[]).find(h=>h.type==='don'&&h.date===a.date&&(h.person||'').toLowerCase()===who&&!h.size);
@@ -7763,8 +7787,9 @@ function saveMissingSizes(){
     n++;
   });
   if(!n){toast('Choisissez au moins une taille','warning');return;}
+  _dropEmptyAttributions();
   save(); renderProducts(); setVetTab('sanstaille');
-  toast(`✅ ${n} taille(s) enregistrée(s)`,'success');
+  toast(`✅ ${n} don(s) mis à jour`,'success');
 }
 
 // ===== À DISTRIBUER =====
@@ -7805,6 +7830,9 @@ function validateADistribuer(ids){
   box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px">
     <div style="font-size:17px;font-weight:800">✅ Distribué</div>
     <div style="font-size:13px;color:var(--text2);margin:4px 0 12px">${esc(sel[0].a.person||'')} : ${sel.map(x=>esc(x.it.name)+(x.it.size?' '+esc(x.it.size):'')+(x.it.qty>1?' ×'+x.it.qty:'')).join(', ')}</div>
+    ${sel.map(({a,it})=>{const p=(S.zones.vetements?.products||[]).find(x=>x.id===it.productId);if(!p||!p.sized||it.size)return '';
+      const known=((S.persons||[]).find(x=>x.name.toLowerCase()===(a.person||'').toLowerCase())?.sizes||{})[p.id]||'';
+      return `<label class="fl">Taille — ${esc(it.name)}</label><select class="fi ad-sz" data-id="${it.id}" style="margin-bottom:10px"><option value="">— taille —</option>${getProductSizes(p).map(sz=>`<option value="${esc(sz)}"${sz===known?' selected':''}>${esc(sz)}${p.sizes?` (stock ${p.sizes[sz]||0})`:''}</option>`).join('')}</select>`;}).join('')}
     <label class="fl">Date de distribution</label><input type="date" id="ad-date" class="fi" value="${today()}" style="margin-bottom:14px">
     <button id="ad-ok" class="btn-primary btn-green">✅ Valider : retirer du stock</button>
     <button id="ad-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
@@ -7813,6 +7841,10 @@ function validateADistribuer(ids){
   box.querySelector('#ad-cancel').onclick=()=>box.remove();
   box.onclick=e=>{if(e.target===box)box.remove();};
   box.querySelector('#ad-ok').onclick=()=>{
+    const szSel={}; let miss=false;
+    box.querySelectorAll('.ad-sz').forEach(s=>{ if(s.value) szSel[s.dataset.id]=s.value; else miss=true; });
+    if(miss){toast('Choisissez la taille','warning');return;}
+    sel.forEach(({it})=>{ if(szSel[it.id]) it.size=szSel[it.id]; });
     const d=box.querySelector('#ad-date').value||today();
     const date=d===today()?nowIso():d+'T12:00:00.000Z';
     const zd=S.zones.vetements; const byAttr={};
@@ -7823,12 +7855,14 @@ function validateADistribuer(ids){
       its.forEach(it=>{
         const p=zd?.products.find(x=>x.id===it.productId); if(!p) return;
         applyDon(p,it.qty,it.size||null,date,a.person);
+        if(it.size) updatePersonSizes(a.person,{[p.id]:it.size});
         items.push({productId:it.productId,name:it.name,qty:it.qty,size:it.size||null});
         a.pending=(a.pending||[]).filter(x=>x.id!==it.id); n++;
       });
       if(!a.pending.length) delete a.pending;
       if(items.length) S.attributions.push({id:uid(),person:a.person,packId:a.packId,packName:(a.packName||'Don')+' (complément)',date,items,fromAttrId:a.id});
     });
+    _dropEmptyAttributions();
     save(); box.remove(); renderProducts(); _refreshADistribuer();
     toast(`✅ ${n} article(s) distribué(s) — retiré(s) du stock`,'success');
   };
