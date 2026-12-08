@@ -3095,6 +3095,27 @@ function auditDons(since){
   });
   return out.sort((x,y)=>x.attr.date.localeCompare(y.attr.date));
 }
+function _lastInvDate(p){
+  return (p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop()||null;
+}
+// Pour chaque ligne manquante : combien retirer du stock actuel (seulement si le don est postérieur au dernier inventaire)
+function planDons(miss,retirer){
+  const avail={};
+  return miss.map(r=>{
+    let take=0;
+    if(retirer){
+      const li=_lastInvDate(r.p);
+      if(!li||new Date(r.attr.date)>new Date(li)){
+        const bySize=!!(r.item.size&&r.p.sized&&r.p.sizes);
+        const k=r.p.id+'|'+(bySize?r.item.size:'');
+        if(!(k in avail)) avail[k]=bySize?(r.p.sizes[r.item.size]||0):r.p.qty;
+        take=Math.max(0,Math.min(r.manque,avail[k]));
+        avail[k]=r2(avail[k]-take);
+      }
+    }
+    return {r,take,hors:r2(r.manque-take)};
+  });
+}
 function openCheckDons(){
   const box=document.createElement('div');
   box.id='chkdons-box';
@@ -3127,23 +3148,39 @@ function renderCheckDons(){
     ${miss.length?`<div class="tbl-wrap" style="margin-bottom:10px"><table class="conso-tbl"><thead><tr><th>Date</th><th>Article</th><th class="num">Manque</th><th>Personne</th></tr></thead><tbody>
       ${miss.map(r=>`<tr><td style="white-space:nowrap">${_fdFr(r.attr.date.slice(0,10))}</td><td>${esc(r.p.name)}${r.item.size?' '+esc(r.item.size):''}</td><td class="num hi">${r2(r.manque)}<div style="font-size:10px;font-weight:400;color:var(--text2)">sur ${r2(r.given)}</div></td><td style="font-size:12px">${esc(r.attr.person||'')}</td></tr>`).join('')}
       </tbody></table></div>
-      <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">La correction inscrit les pièces manquantes comme <b>« hors stock (non inventorié) »</b> à la date du don : elles comptent comme distribuées dans les Stats. <b>Le stock actuel ne change pas.</b></div>
-      <button id="cd-fix" class="btn-primary">✅ Inscrire les ${r2(totMiss)} pièce(s) manquante(s)</button>`
+      ${(()=>{const pl=planDons(miss,true);const tk=r2(pl.reduce((t,x)=>t+x.take,0));const hs=r2(totMiss-tk);return `
+      <div style="font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.5">Les pièces sont inscrites à la date du don et comptent comme distribuées dans les Stats. Choisissez pour le stock actuel :</div>
+      <button id="cd-fix" class="btn-primary" style="margin-bottom:4px">📝 Inscrire sans retirer du stock</button>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;line-height:1.45">Le stock actuel ne change pas. À choisir si vous faites l'inventaire maintenant : le comptage donnera le vrai stock.</div>
+      <button id="cd-fix-ret" class="btn-primary btn-green" style="margin-bottom:4px"${tk?'':' disabled'}>📦 Inscrire et retirer du stock${tk?` (−${tk})`:''}</button>
+      <div style="font-size:11px;color:var(--text2);line-height:1.45">${tk?`<b>${tk}</b> pièce(s) retirée(s) du stock actuel (dons faits après le dernier inventaire de l'article, sans descendre sous 0)`:'Aucune pièce à retirer'}${hs?` · <b>${hs}</b> inscrite(s) sans retrait (déjà prises en compte par un inventaire ultérieur, ou stock à 0)`:''}.</div>`;})()}`
     :`<div style="background:#f0fdf4;border-radius:10px;padding:12px;font-size:13px;color:#166534">✅ Tous les dons de la période sont bien inscrits dans l'historique.</div>`}`;
-  const fix=document.getElementById('cd-fix');
-  if(fix) fix.onclick=async()=>{
-    const ok=await confirm2('Inscrire les dons manquants ?',`${miss.length} article(s), ${r2(totMiss)} pièce(s), marqués « hors stock ». Le stock actuel ne change pas.`,'Inscrire');
+  const run=async(retirer)=>{
+    const plan=planDons(miss,retirer);
+    const tk=r2(plan.reduce((t,x)=>t+x.take,0));
+    const ok=await confirm2(retirer?'Inscrire et retirer du stock ?':'Inscrire sans retirer du stock ?',
+      `${miss.length} article(s), ${r2(totMiss)} pièce(s) inscrites à la date du don. `+(retirer?`${tk} pièce(s) retirée(s) du stock actuel.`:'Le stock actuel ne change pas.'),'Inscrire');
     if(!ok) return;
-    const before=S.zones.vetements.products.map(p=>p.qty+'|'+JSON.stringify(p.sizes||{})).join(';');
-    miss.forEach(r=>{
-      if(r.rec){ r.rec.qty=r2(r.rec.qty+r.manque); r.rec.horsStock=r2((r.rec.horsStock||0)+r.manque); r.rec.corrige=true; }
-      else r.p.history.push({id:uid(),type:'don',date:r.attr.date,qty:r.manque,person:r.attr.person,size:r.item.size||undefined,horsStock:r.manque,corrige:true});
+    const prods=S.zones.vetements.products;
+    const snap=()=>prods.map(p=>({id:p.id,qty:p.qty,sizes:JSON.stringify(p.sizes||{})}));
+    const before=snap();
+    const expect={};plan.forEach(x=>{if(x.take>0)expect[x.r.p.id]=r2((expect[x.r.p.id]||0)+x.take);});
+    plan.forEach(({r,take,hors})=>{
+      if(take>0){
+        if(r.item.size&&r.p.sized&&r.p.sizes) r.p.sizes[r.item.size]=Math.max(0,(r.p.sizes[r.item.size]||0)-take);
+        r.p.qty=r2(Math.max(0,r.p.qty-take));
+      }
+      if(r.rec){ r.rec.qty=r2(r.rec.qty+r.manque); if(hors>0) r.rec.horsStock=r2((r.rec.horsStock||0)+hors); r.rec.corrige=true; }
+      else r.p.history.push({id:uid(),type:'don',date:r.attr.date,qty:r.manque,person:r.attr.person,size:r.item.size||undefined,...(hors>0?{horsStock:hors}:{}),corrige:true});
     });
-    const after=S.zones.vetements.products.map(p=>p.qty+'|'+JSON.stringify(p.sizes||{})).join(';');
-    if(before!==after){toast('⚠ Erreur : stock modifié, rien n\'est enregistré','error');location.reload();return;}
-    save(); renderCheckDons();
-    toast(`✅ ${r2(totMiss)} pièce(s) inscrite(s) comme distribuée(s) — stock inchangé`,'success');
+    const after=snap();
+    const bad=after.some((a,i)=>{const d=r2(before[i].qty-a.qty);return d!==(expect[a.id]||0)||a.qty<0||(!expect[a.id]&&a.sizes!==before[i].sizes);});
+    if(bad){toast('⚠ Erreur de contrôle du stock : rien n\'est enregistré','error');location.reload();return;}
+    save(); renderCheckDons(); if(S.zones[currentZone]) renderProducts();
+    toast(`✅ ${r2(totMiss)} pièce(s) inscrite(s)`+(retirer?` · ${tk} retirée(s) du stock`:' — stock inchangé'),'success');
   };
+  const f1=document.getElementById('cd-fix'); if(f1) f1.onclick=()=>run(false);
+  const f2=document.getElementById('cd-fix-ret'); if(f2) f2.onclick=()=>run(true);
 }
 function recalcQty(product) {
   // Sort by full datetime DESC (last inserted wins)
