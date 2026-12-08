@@ -7728,7 +7728,7 @@ function buildSansTailleHTML(){
   if(!list.length) return `<div class="empty-state" style="padding:40px 0"><div class="ei">📏</div><h3>Toutes les tailles sont renseignées</h3><p>Aucun don d'article à tailles sans taille.</p></div>`;
   const byP={}; list.forEach((x,i)=>{(byP[x.p.id]=byP[x.p.id]||{p:x.p,rows:[]}).rows.push({...x,i});});
   return `<div style="padding-bottom:90px">
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">Dons d'articles à tailles enregistrés <b>sans taille</b> : ils apparaissent en « Sans taille » dans les récaps. Choisissez la taille (la taille connue de la personne est proposée), puis enregistrez. Si l'article n'a pas été remis : <b>⏳ Pas encore distribué</b> (il passe dans 📌 À distribuer) ou <b>✗ Non voulu</b>.</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.5">Dons d'articles à tailles enregistrés <b>sans taille</b> : ils apparaissent en « Sans taille » dans les récaps. Choisissez la taille (la taille connue de la personne est proposée), puis enregistrez. Si l'article n'a pas été remis : <b>⏳ Pas encore distribué</b> (il passe dans 📌 À distribuer) ou <b>✗ Pas distribué (déjà reçu)</b>.</div>
     <button class="btn-primary" style="margin-bottom:12px" onclick="saveMissingSizes()">💾 Enregistrer les tailles choisies</button>
     ${Object.values(byP).map(g=>`<div style="background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;margin-bottom:10px">
       <div style="font-weight:800;font-size:15px;margin-bottom:4px">${esc(g.p.name)} <span style="font-size:12px;font-weight:500;color:var(--text2)">· ${g.rows.length} don(s)</span></div>
@@ -7738,7 +7738,7 @@ function buildSansTailleHTML(){
         <select class="fi st-sel" data-i="${x.i}" style="width:92px;padding:7px 6px">
           <option value="">— taille —</option>
           <option value="__pending">⏳ Pas encore distribué</option>
-          <option value="__refused">✗ Non voulu</option>
+          <option value="__refused">✗ Pas distribué (déjà reçu)</option>
           ${getProductSizes(g.p).map(sz=>`<option value="${esc(sz)}"${sz===x.suggest?' selected':''}>${esc(sz)}</option>`).join('')}
         </select>
       </div>`).join('')}
@@ -7763,7 +7763,7 @@ function _cancelGiftItem(a,it,p,toPending){
   }
   a.items=(a.items||[]).filter(x=>x!==it);
   if(toPending) (a.pending=a.pending||[]).push({id:uid(),productId:it.productId,name:it.name,qty:it.qty,size:it.size||null});
-  else (a.refused=a.refused||[]).push({productId:it.productId,name:it.name,size:it.size||null});
+  else (a.refused=a.refused||[]).push({productId:it.productId,name:it.name,size:it.size||null,reason:'deja'});
 }
 // Supprime les distributions devenues vides (plus aucun article donné, à distribuer ou non voulu)
 function _dropEmptyAttributions(){
@@ -7877,9 +7877,11 @@ async function refuseADistribuer(id){
 }
 function refusedTxt(a){
   const lab=l=>l.map(i=>esc(i.name)+(i.size?` (${esc(i.size)})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
-  const r=(a&&a.refused)||[], pd=(a&&a.pending)||[];
+  const all=(a&&a.refused)||[], pd=(a&&a.pending)||[];
+  const r=all.filter(i=>i.reason!=='deja'), dj=all.filter(i=>i.reason==='deja');
   return (pd.length?` <span style="color:#b45309;font-weight:600">· ⏳ À distribuer : ${lab(pd)}</span>`:'')
-       + (r.length?` <span style="color:#dc2626;font-weight:600">· ✗ Non voulu : ${lab(r)}</span>`:'');
+       + (r.length?` <span style="color:#dc2626;font-weight:600">· ✗ Non voulu : ${lab(r)}</span>`:'')
+       + (dj.length?` <span style="color:#6b7280;font-weight:600">· ✗ Pas distribué (déjà reçu) : ${lab(dj)}</span>`:'');
 }
 function toggleDistribRefused(pid){
   if(!distribState.refused) distribState.refused={};
