@@ -7182,6 +7182,76 @@ function setVetDonsPage(p) {
   renderVetDonsList();
 }
 
+// Récap des vêtements donnés : 1 ligne par article, 1 colonne par taille, total et coût
+function buildDonsArticlesRecapHTML(attrs) {
+  const prods = S.zones.vetements?.products || [];
+  const rows = {};
+  attrs.forEach(a => (a.items||[]).forEach(i => {
+    const q = parseFloat(i.qty) || 0; if (!(q > 0)) return;
+    const p = prods.find(x => x.id === i.productId) || prods.find(x => x.name.toLowerCase() === (i.name||'').toLowerCase());
+    const key = p ? p.id : 'n:' + (i.name||'?').toLowerCase();
+    if (!rows[key]) rows[key] = { name: p ? p.name : (i.name||'?'), p, sizes: {}, total: 0 };
+    const sz = i.size ? String(i.size) : '—';
+    rows[key].sizes[sz] = (rows[key].sizes[sz] || 0) + q;
+    rows[key].total += q;
+  }));
+  const list = Object.values(rows);
+  if (!list.length) return '';
+  const LET = ['XXS','XS','S','M','L','XL','2XL','3XL','4XL','5XL','6XL'];
+  const isNum = sz => sz !== '—' && !isNaN(Number(sz));
+  const order = (a, b) => {
+    const ia = LET.indexOf(a), ib = LET.indexOf(b);
+    if (a === '—') return 1; if (b === '—') return -1;
+    if (ia >= 0 && ib >= 0) return ia - ib;
+    if (ia >= 0) return -1; if (ib >= 0) return 1;
+    if (isNum(a) && isNum(b)) return Number(a) - Number(b);
+    return String(a).localeCompare(String(b), 'fr');
+  };
+  const numeric = r => { const k = Object.keys(r.sizes).filter(z => z !== '—'); return k.length > 0 && k.every(isNum); };
+  const groups = [
+    { title: 'Vêtements', rows: list.filter(r => !numeric(r)) },
+    { title: 'Chaussures et tailles numériques', rows: list.filter(numeric) }
+  ].filter(g => g.rows.length);
+  const costBy = {}; let anyPrice = false, missingPrice = 0;
+  const table = g => {
+    g.rows.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    const cols = [...new Set(g.rows.flatMap(r => Object.keys(r.sizes)))].sort(order);
+    const withPrice = g.rows.some(r => r.p && getProductPrice(r.p));
+    const colTot = {}; let grand = 0; const gCost = {};
+    const body = g.rows.map(r => {
+      const pr = r.p ? getProductPrice(r.p) : null;
+      if (pr) { anyPrice = true; const c = r.total * pr.prix; gCost[pr.devise] = (gCost[pr.devise]||0) + c; costBy[pr.devise] = (costBy[pr.devise]||0) + c; }
+      else missingPrice++;
+      cols.forEach(c => colTot[c] = (colTot[c] || 0) + (r.sizes[c] || 0));
+      grand += r.total;
+      return `<tr><td style="font-weight:700">${esc(r.name)}</td>${cols.map(c => `<td class="n">${r.sizes[c] ? r2(r.sizes[c]) : '<span class="z">·</span>'}</td>`).join('')}<td class="n t">${r2(r.total)}</td>${withPrice ? `<td class="n">${pr ? fmtMoney(pr.prix, pr.devise) : '<span class="z">—</span>'}</td><td class="n t">${pr ? fmtMoney(r.total * pr.prix, pr.devise) : '<span class="z">—</span>'}</td>` : ''}</tr>`;
+    }).join('');
+    const foot = `<tr class="tot"><td>TOTAL</td>${cols.map(c => `<td class="n">${r2(colTot[c])}</td>`).join('')}<td class="n">${r2(grand)}</td>${withPrice ? `<td></td><td class="n">${Object.entries(gCost).map(([d, v]) => fmtMoney(v, d)).join(' + ') || '—'}</td>` : ''}</tr>`;
+    return `<h3>${g.title}</h3><table class="rec"><tr><th>Article</th>${cols.map(c => `<th class="n">${c === '—' ? 'Sans taille' : esc(c)}</th>`).join('')}<th class="n">Total</th>${withPrice ? '<th class="n">Prix unit.</th><th class="n">Coût</th>' : ''}</tr>${body}${foot}</table>`;
+  };
+  const tables = groups.map(table).join('');
+  const totalPieces = list.reduce((t, r) => t + r.total, 0);
+  const costLine = anyPrice
+    ? `<div class="cost">💶 Coût total des vêtements donnés : <b>${Object.entries(costBy).map(([d, v]) => fmtMoney(v, d)).join(' + ')}</b>${missingPrice ? ` <span style="color:#6b7280;font-weight:400">(${missingPrice} article${missingPrice > 1 ? 's' : ''} sans prix, non compté${missingPrice > 1 ? 's' : ''})</span>` : ''}<div style="font-size:10px;color:#6b7280;font-weight:400;margin-top:2px">Calculé avec le prix unitaire actuel de chaque article (fiche produit → Options).</div></div>`
+    : `<div class="cost" style="font-weight:400;color:#6b7280">Aucun prix renseigné : ajoutez un prix unitaire dans la fiche produit → ⚙️ Options pour voir le coût.</div>`;
+  return `<div style="page-break-before:always"></div>
+    <h2>Récapitulatif des vêtements donnés</h2>
+    <div class="sub">${list.length} article${list.length > 1 ? 's' : ''} · ${r2(totalPieces)} pièce${totalPieces > 1 ? 's' : ''} distribuée${totalPieces > 1 ? 's' : ''}</div>
+    <style>
+      table.rec{width:auto;min-width:60%;margin-bottom:14px}
+      table.rec th,table.rec td{padding:5px 8px}
+      table.rec .n{text-align:center;white-space:nowrap}
+      table.rec .t{font-weight:700;background:#f5f3ff}
+      table.rec .z{color:#ccc}
+      table.rec tr.tot td{font-weight:800;background:#ede9fe}
+      h3{font-size:14px;color:#374151;margin:14px 0 6px}
+      .cost{font-size:14px;font-weight:700;margin:6px 0 14px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px}
+      @media print{table.rec{page-break-inside:auto}table.rec tr{page-break-inside:avoid}}
+    </style>
+    ${costLine}
+    ${tables}`;
+}
+
 function exportDonsRecap() {
   const qp = _vetDonsQuery.trim().toLowerCase();
   const qa = _vetDonsArticleQuery.trim().toLowerCase();
@@ -7241,6 +7311,7 @@ function exportDonsRecap() {
       <tr><th style="width:180px">Personne</th><th>Dons</th></tr>
       ${rows}
     </table>
+    ${buildDonsArticlesRecapHTML(data)}
     <div class="foot">StockZone · ${titre}</div>
   </body></html>`;
   const w = window.open('', '_blank');
