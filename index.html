@@ -6308,7 +6308,7 @@ function renderDonsList() {
 
   const itemsHTML = slice.map(a => {
     const date = fmtDate(a.date?.slice(0,10));
-    const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
+    const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ') + refusedTxt(a);
     const preInvBadge = a.preInventory ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px;background:#fef3c7;color:#d97706;margin-right:4px">avant inventaire</span>` : '';
     const sigBadge = a.signature
       ? `<button onclick="openSignatureModal('${a.id}','${esc(a.packName||'Don')} — ${esc(a.person)}')" style="background:#f5f3ff;border:none;border-radius:8px;padding:3px 10px;font-size:11px;font-weight:700;color:#7c3aed;cursor:pointer">✍️ Signé</button>`
@@ -7137,7 +7137,7 @@ function renderVetDonsList() {
 
   const itemsHTML = slice.map(a => {
     const date = fmtDate(a.date?.slice(0,10));
-    const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
+    const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ') + refusedTxt(a);
     const preInvBadge = a.preInventory ? `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px;background:#fef3c7;color:#d97706;margin-right:4px">avant inventaire</span>` : '';
     const sigBadge = a.signature
       ? `<button onclick="openSignatureModal('${a.id}','${esc(a.packName||'Don')} — ${esc(a.person)}')" style="background:#f5f3ff;border:none;border-radius:8px;padding:3px 10px;font-size:11px;font-weight:700;color:#7c3aed;cursor:pointer">✍️ Signé</button>`
@@ -7313,7 +7313,7 @@ function exportDonsRecap() {
     g.attrs.sort((a,b) => (a.date||'') > (b.date||'') ? 1 : -1);
     const donBlocks = g.attrs.map((a, ai) => {
       const date = fmtDate(a.date?.slice(0,10));
-      const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
+      const items = (a.items||[]).map(i=>esc(i.name)+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ') + refusedTxt(a);
       const preInv = a.preInventory ? ' <span style="font-size:10px;color:#d97706;font-weight:700">avant inventaire</span>' : '';
       const sig = a.signature ? ' <span style="color:#16a34a;font-weight:700">✅</span>' : '';
       const sep = ai > 0 ? 'border-top:1px dashed #d1d5db;padding-top:5px;margin-top:5px;' : '';
@@ -7708,6 +7708,21 @@ function buildDistribHTML() {
   return packsGrid + personSection + sizesSec + confirmBtn + donUnique;
 }
 
+function refusedTxt(a){
+  const r=(a&&a.refused)||[]; if(!r.length) return '';
+  return ` <span style="color:#dc2626;font-weight:600">· ✗ Non voulu : ${r.map(i=>esc(i.name)+(i.size?` (${esc(i.size)})`:'')).join(', ')}</span>`;
+}
+function toggleDistribRefused(pid){
+  if(!distribState.refused) distribState.refused={};
+  if(distribState.refused[pid]) delete distribState.refused[pid]; else distribState.refused[pid]=true;
+  refreshDistribView();
+}
+function _refusedBox(pid,qty){
+  const r=!!(distribState.refused||{})[pid];
+  return `<span style="font-size:12px;font-weight:${r?800:400};color:${r?'#dc2626':'#6b7280'}">${r?'✗':'× '+qty}</span>
+    <label style="margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:${r?'#dc2626':'#6b7280'};cursor:pointer;white-space:nowrap" onclick="event.stopPropagation()">
+      <input type="checkbox" ${r?'checked':''} onchange="toggleDistribRefused('${pid}')" style="width:16px;height:16px;cursor:pointer;accent-color:#dc2626">Non voulu</label>`;
+}
 function buildSizeSectionHTML() {
   const pack = (S.vetPacks||[]).find(p=>p.id===distribState.packId);
   if (!pack) return '';
@@ -7720,7 +7735,7 @@ function buildSizeSectionHTML() {
     const product = getGiletSubstitute(item.productId, personStatut, zd.products) || base;
     const effectiveId = product.id;
     if (!product.sized) {
-      return `<div class="dsz-card"><div class="dsz-name">${esc(product.name)} <span style="font-size:12px;font-weight:400;color:#6b7280">× ${item.qty}</span></div><div style="font-size:13px;color:#6b7280">Sans taille</div></div>`;
+      return `<div class="dsz-card"${(distribState.refused||{})[effectiveId]?' style="opacity:.6"':''}><div class="dsz-name" style="display:flex;align-items:center;gap:6px">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div><div style="font-size:13px;color:#6b7280">Sans taille</div></div>`;
     }
     const sizes = product.sizes || {};
     const sel = distribState.sizes[effectiveId] || '';
@@ -7728,15 +7743,18 @@ function buildSizeSectionHTML() {
       const stock = sizes[s] || 0;
       return `<button class="sz-btn${sel===s?' sel':''}${stock===0?' zero':''}" onclick="selectDistribSize('${effectiveId}','${s}')">${s}<br><span style="font-size:10px;opacity:.7">${stock}</span></button>`;
     }).join('');
-    return `<div class="dsz-card">
-      <div class="dsz-name">${esc(product.name)} <span style="font-size:12px;font-weight:400;color:#6b7280">× ${item.qty}</span></div>
-      <div class="sz-btns">${btns}</div>
+    const ref = !!(distribState.refused||{})[effectiveId];
+    return `<div class="dsz-card"${ref?' style="background:#fafafa"':''}>
+      <div class="dsz-name" style="display:flex;align-items:center;gap:6px">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div>
+      <div class="sz-btns"${ref?' style="opacity:.6"':''}>${btns}</div>
+      ${ref?'<div style="font-size:11px;color:#6b7280;margin-top:4px">Non distribué, ne sort pas du stock. La taille choisie est gardée pour la personne.</div>':''}
     </div>`;
   }).join('');
 }
 
 function selectDistribPack(packId) {
   distribState.packId = distribState.packId === packId ? null : packId;
+  distribState.refused = {};
   if (distribState.packId) loadPersonSizesIfKnown();
   refreshDistribView();
 }
@@ -7800,7 +7818,8 @@ function confirmDistrib() {
   const zd = S.zones.vetements;
   const dateVal = parseDateInput(document.getElementById('distrib-date')?.value);
   const now = dateVal ? dateVal + 'T12:00:00.000Z' : nowIso();
-  const itemsRecord = [];
+  const itemsRecord = [], refusedRecord = [];
+  const refused = distribState.refused || {};
   const preInv = document.getElementById('distrib-pre-inv')?.checked || false;
   const personObj = (S.persons||[]).find(p=>p.name.toLowerCase()===person.toLowerCase());
   const personStatut = personObj?.statut || '';
@@ -7810,12 +7829,14 @@ function confirmDistrib() {
     const product = getGiletSubstitute(item.productId, personStatut, zd.products) || base;
     const effectiveId = product.id;
     const size = distribState.sizes[effectiveId] || distribState.sizes[item.productId] || null;
+    if (refused[effectiveId]) { refusedRecord.push({productId:effectiveId, name:product.name, size}); return; }
     if (!preInv) applyDon(product, item.qty, size, now, person);
     itemsRecord.push({productId:effectiveId, name:product.name, qty:item.qty, size});
   });
+  if (!itemsRecord.length) { toast('Tous les articles sont « non voulus » : rien à distribuer', 'warning'); return; }
   if (!S.attributions) S.attributions = [];
   const newAttrId = uid();
-  S.attributions.push({id:newAttrId, person, packId:pack.id, packName:pack.name, date:now, items:itemsRecord, preInventory: preInv||undefined});
+  S.attributions.push({id:newAttrId, person, packId:pack.id, packName:pack.name, date:now, items:itemsRecord, ...(refusedRecord.length?{refused:refusedRecord}:{}), preInventory: preInv||undefined});
   updatePersonSizes(person, distribState.sizes);
   save();
   renderProducts();
@@ -8328,7 +8349,7 @@ function showPersonDetail(personId) {
   const histHTML = attrs.length
     ? attrs.slice(0,30).map(a=>{
         const date = fmtDate(a.date?.slice(0,10));
-        const items = (a.items||[]).map(i=>i.name+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
+        const items = (a.items||[]).map(i=>i.name+(i.size?` (${i.size})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ') + refusedTxt(a);
         const sigBadge = a.signature
           ? `<button onclick="openSignatureModal('${a.id}','${esc(a.packName||'Don')} — ${esc(a.person)}')" style="background:#f5f3ff;border:none;border-radius:8px;padding:3px 8px;font-size:11px;font-weight:700;color:#7c3aed;cursor:pointer;flex-shrink:0">✍️ Signé</button>`
           : `<button onclick="openSignatureModal('${a.id}','${esc(a.packName||'Don')} — ${esc(a.person)}')" style="background:#f3f4f6;border:none;border-radius:8px;padding:3px 8px;font-size:11px;font-weight:600;color:#9ca3af;cursor:pointer;flex-shrink:0">✍️ Signer</button>`;
