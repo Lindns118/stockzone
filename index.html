@@ -2921,7 +2921,7 @@ function saveQuickEntry() {
     fournisseur: (quickType==='livraison' && four) ? four : undefined,
     ...(quickPrix > 0 ? {prix: quickPrix, devise: quickDev} : {})
   });
-  if (quickPrix > 0) setProductPrice(currentProduct, quickPrix, quickDev);
+  if (quickPrix > 0) setProductPrice(currentProduct, quickPrix, quickDev, stamped);
 
   // For sized livraisons, update per-size stock
   if (livSizes && currentProduct.sized) {
@@ -3350,12 +3350,30 @@ function lastKnownPrice(p){
   const l=(p.history||[]).filter(h=>h.type==='livraison'&&parseFloat(h.prix)>0).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
   return l?{prix:parseFloat(l.prix),devise:l.devise||'EUR'}:null;
 }
-function setProductPrice(p,prix,devise){
+// Historique des prix : chaque changement est daté ; un don utilise le prix en vigueur à sa date
+function trackPriceChange(p,before,date){
+  const now=getProductPrice(p); if(!now) return;
+  if(before&&before.prix===now.prix&&before.devise===now.devise) return;
+  if(!Array.isArray(p.prixHist)) p.prixHist=[];
+  if(!p.prixHist.length&&before) p.prixHist.push({date:'1970-01-01',prix:before.prix,devise:before.devise});
+  p.prixHist.push({date:date||nowIso(),prix:now.prix,devise:now.devise});
+}
+function priceAtDate(p,date){
+  if(!p) return null;
+  const h=(p.prixHist||[]).filter(x=>x&&x.prix>0).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  if(!h.length) return getProductPrice(p);
+  const d=new Date(date||0);
+  const e=h.filter(x=>new Date(x.date)<=d).pop()||h[0];
+  return {prix:e.prix,devise:e.devise||'EUR'};
+}
+function setProductPrice(p,prix,devise,date){
+  const _before=getProductPrice(p);
   if(!(prix>0)) return;
   if(!p.suppliers){p.suppliers=p.supplier?[p.supplier]:[];delete p.supplier;}
   let i=_priceIdx(p); if(i<0) i=0;
   while(p.suppliers.length<=i) p.suppliers.push({});
   p.suppliers[i].prix=prix; p.suppliers[i].devise=devise||'EUR';
+  trackPriceChange(p,_before,date);
 }
 function psLoadPrix(){
   if(!currentProduct) return;
@@ -3376,12 +3394,14 @@ function savePrixFromParams(){
   const dev=document.getElementById('ps-devise')?.value||'EUR';
   const p=currentProduct;
   const had=getProductPrice(p);
+  const _before=had?{...had}:null;
   if(!prix&&!had) return;
   if(!p.suppliers){p.suppliers=p.supplier?[p.supplier]:[];delete p.supplier;}
   let i=_priceIdx(p); if(i<0) i=0;
   while(p.suppliers.length<=i) p.suppliers.push({});
   const sup=p.suppliers[i];
   if(prix>0){sup.prix=prix;sup.devise=dev;} else {delete sup.prix; if(sup.devise==='EUR') delete sup.devise;}
+  trackPriceChange(p,_before);
 }
 
 function loadSupFields(p, idx) {
@@ -3401,6 +3421,7 @@ function switchSupTab(idx) {
 
 function saveFournisseur() {
   if (!currentProduct) return;
+  const _before = getProductPrice(currentProduct);
   // migrate old single-supplier format
   if (!currentProduct.suppliers) {
     currentProduct.suppliers = currentProduct.supplier ? [currentProduct.supplier] : [];
@@ -3414,6 +3435,7 @@ function saveFournisseur() {
   const devise=document.getElementById('sup-devise')?.value||'EUR';
   if(devise!=='EUR'||prix>0) sup.devise=devise;
   currentProduct.suppliers[_supIdx]=sup;
+  trackPriceChange(currentProduct, _before);
   save();
   toast('✅ Fournisseur '+(_supIdx+1)+' enregistré','success');
 }
@@ -3829,7 +3851,7 @@ function applyLivraison(zk, name, unit, o) {
     p={id:uid(),name,category:'Général',qty:o.qty,unit:unit||'pièces',seuil:0,history:[entry]};
     zd.products.push(p);
   }
-  if(o.prix>0) setProductPrice(p,o.prix,o.devise);
+  if(o.prix>0) setProductPrice(p,o.prix,o.devise,entry.date);
   return p;
 }
 
@@ -4034,6 +4056,7 @@ function importJSON(e) {
           ...(Number.isFinite(p.ordre) ? {ordre: p.ordre} : {}),
           ...(typeof p.photo === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(p.photo) && p.photo.length < 3e6 ? {photo: p.photo} : {}),
           ...(Array.isArray(p.suppliers) ? {suppliers: p.suppliers.filter(x=>x&&typeof x==='object').slice(0,10).map(_impSupplier)} : {}),
+          ...(Array.isArray(p.prixHist) ? {prixHist: p.prixHist.filter(x=>x&&typeof x.date==='string'&&isFinite(parseFloat(x.prix))&&parseFloat(x.prix)>0).slice(-200).map(x=>({date:x.date.slice(0,30),prix:parseFloat(x.prix),devise:String(x.devise||'EUR').slice(0,5)}))} : {}),
           ...(p.groupe ? {groupe: String(p.groupe).slice(0,60)} : {}),
           ...(p.packQty && p.packQty > 0 ? {packQty: parseInt(p.packQty)} : {}),
           ...(p.packUnit ? {packUnit: String(p.packUnit).slice(0,30)} : {}),
@@ -7182,7 +7205,7 @@ function setVetDonsPage(p) {
   renderVetDonsList();
 }
 
-// Récap des vêtements donnés : 1 ligne par article, 1 colonne par taille, total et coût
+// Récap des vêtements donnés : 1 ligne par article, 1 colonne par taille, total ; prix au jour du don
 function buildDonsArticlesRecapHTML(attrs) {
   const prods = S.zones.vetements?.products || [];
   const rows = {};
@@ -7190,10 +7213,14 @@ function buildDonsArticlesRecapHTML(attrs) {
     const q = parseFloat(i.qty) || 0; if (!(q > 0)) return;
     const p = prods.find(x => x.id === i.productId) || prods.find(x => x.name.toLowerCase() === (i.name||'').toLowerCase());
     const key = p ? p.id : 'n:' + (i.name||'?').toLowerCase();
-    if (!rows[key]) rows[key] = { name: p ? p.name : (i.name||'?'), p, sizes: {}, total: 0 };
+    if (!rows[key]) rows[key] = { name: p ? p.name : (i.name||'?'), sizes: {}, total: 0, cost: {}, units: new Set(), noPrice: 0 };
+    const r = rows[key];
     const sz = i.size ? String(i.size) : '—';
-    rows[key].sizes[sz] = (rows[key].sizes[sz] || 0) + q;
-    rows[key].total += q;
+    r.sizes[sz] = (r.sizes[sz] || 0) + q;
+    r.total += q;
+    const pr = priceAtDate(p, a.date);
+    if (pr) { r.cost[pr.devise] = (r.cost[pr.devise] || 0) + q * pr.prix; r.units.add(fmtMoney(pr.prix, pr.devise)); }
+    else r.noPrice += q;
   }));
   const list = Object.values(rows);
   if (!list.length) return '';
@@ -7212,28 +7239,31 @@ function buildDonsArticlesRecapHTML(attrs) {
     { title: 'Vêtements', rows: list.filter(r => !numeric(r)) },
     { title: 'Chaussures et tailles numériques', rows: list.filter(numeric) }
   ].filter(g => g.rows.length);
-  const costBy = {}; let anyPrice = false, missingPrice = 0;
+  const money = c => Object.entries(c).map(([d, v]) => fmtMoney(v, d)).join(' + ');
+  const allCost = {}; let anyPrice = false, anyMissing = false;
   const table = g => {
     g.rows.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
     const cols = [...new Set(g.rows.flatMap(r => Object.keys(r.sizes)))].sort(order);
-    const withPrice = g.rows.some(r => r.p && getProductPrice(r.p));
     const colTot = {}; let grand = 0; const gCost = {};
     const body = g.rows.map(r => {
-      const pr = r.p ? getProductPrice(r.p) : null;
-      if (pr) { anyPrice = true; const c = r.total * pr.prix; gCost[pr.devise] = (gCost[pr.devise]||0) + c; costBy[pr.devise] = (costBy[pr.devise]||0) + c; }
-      else missingPrice++;
+      Object.entries(r.cost).forEach(([d, v]) => { gCost[d] = (gCost[d]||0) + v; allCost[d] = (allCost[d]||0) + v; anyPrice = true; });
+      if (r.noPrice) anyMissing = true;
       cols.forEach(c => colTot[c] = (colTot[c] || 0) + (r.sizes[c] || 0));
       grand += r.total;
-      return `<tr><td style="font-weight:700">${esc(r.name)}</td>${cols.map(c => `<td class="n">${r.sizes[c] ? r2(r.sizes[c]) : '<span class="z">·</span>'}</td>`).join('')}<td class="n t">${r2(r.total)}</td>${withPrice ? `<td class="n">${pr ? fmtMoney(pr.prix, pr.devise) : '<span class="z">—</span>'}</td><td class="n t">${pr ? fmtMoney(r.total * pr.prix, pr.devise) : '<span class="z">—</span>'}</td>` : ''}</tr>`;
+      const unit = r.units.size ? [...r.units].join(' / ') : '<span class="z">—</span>';
+      const tot = Object.keys(r.cost).length ? money(r.cost) + (r.noPrice ? ' <span class="z">*</span>' : '') : '<span class="z">—</span>';
+      return `<tr><td style="font-weight:700">${esc(r.name)}</td>${cols.map(c => `<td class="n">${r.sizes[c] ? r2(r.sizes[c]) : '<span class="z">·</span>'}</td>`).join('')}<td class="n t">${r2(r.total)}</td><td class="n">${unit}</td><td class="n t">${tot}</td></tr>`;
     }).join('');
-    const foot = `<tr class="tot"><td>TOTAL</td>${cols.map(c => `<td class="n">${r2(colTot[c])}</td>`).join('')}<td class="n">${r2(grand)}</td>${withPrice ? `<td></td><td class="n">${Object.entries(gCost).map(([d, v]) => fmtMoney(v, d)).join(' + ') || '—'}</td>` : ''}</tr>`;
-    return `<h3>${g.title}</h3><table class="rec"><tr><th>Article</th>${cols.map(c => `<th class="n">${c === '—' ? 'Sans taille' : esc(c)}</th>`).join('')}<th class="n">Total</th>${withPrice ? '<th class="n">Prix unit.</th><th class="n">Coût</th>' : ''}</tr>${body}${foot}</table>`;
+    const foot = `<tr class="tot"><td>TOTAL</td>${cols.map(c => `<td class="n">${r2(colTot[c])}</td>`).join('')}<td class="n">${r2(grand)}</td><td></td><td class="n">${money(gCost) || '—'}</td></tr>`;
+    return `<h3>${g.title}</h3><table class="rec"><tr><th>Article</th>${cols.map(c => `<th class="n">${c === '—' ? 'Sans taille' : esc(c)}</th>`).join('')}<th class="n">Total</th><th class="n">Prix unité</th><th class="n">Prix total</th></tr>${body}${foot}</table>`;
   };
   const tables = groups.map(table).join('');
   const totalPieces = list.reduce((t, r) => t + r.total, 0);
-  const costLine = anyPrice
-    ? `<div class="cost">💶 Coût total des vêtements donnés : <b>${Object.entries(costBy).map(([d, v]) => fmtMoney(v, d)).join(' + ')}</b>${missingPrice ? ` <span style="color:#6b7280;font-weight:400">(${missingPrice} article${missingPrice > 1 ? 's' : ''} sans prix, non compté${missingPrice > 1 ? 's' : ''})</span>` : ''}<div style="font-size:10px;color:#6b7280;font-weight:400;margin-top:2px">Calculé avec le prix unitaire actuel de chaque article (fiche produit → Options).</div></div>`
-    : `<div class="cost" style="font-weight:400;color:#6b7280">Aucun prix renseigné : ajoutez un prix unitaire dans la fiche produit → ⚙️ Options pour voir le coût.</div>`;
+  const note = [
+    groups.length > 1 && anyPrice ? `Prix total : <b>${money(allCost)}</b>` : '',
+    'Prix au jour de chaque don',
+    anyMissing ? '— = pas de prix (fiche produit → ⚙️ Options), non compté' : ''
+  ].filter(Boolean).join(' · ');
   return `<div style="page-break-before:always"></div>
     <h2>Récapitulatif des vêtements donnés</h2>
     <div class="sub">${list.length} article${list.length > 1 ? 's' : ''} · ${r2(totalPieces)} pièce${totalPieces > 1 ? 's' : ''} distribuée${totalPieces > 1 ? 's' : ''}</div>
@@ -7242,14 +7272,14 @@ function buildDonsArticlesRecapHTML(attrs) {
       table.rec th,table.rec td{padding:5px 8px}
       table.rec .n{text-align:center;white-space:nowrap}
       table.rec .t{font-weight:700;background:#f5f3ff}
-      table.rec .z{color:#ccc}
+      table.rec .z{color:#bbb}
       table.rec tr.tot td{font-weight:800;background:#ede9fe}
       h3{font-size:14px;color:#374151;margin:14px 0 6px}
-      .cost{font-size:14px;font-weight:700;margin:6px 0 14px;padding:10px 12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px}
+      .rnote{font-size:11px;color:#6b7280;margin-top:4px}
       @media print{table.rec{page-break-inside:auto}table.rec tr{page-break-inside:avoid}}
     </style>
-    ${costLine}
-    ${tables}`;
+    ${tables}
+    <div class="rnote">${note}</div>`;
 }
 
 function exportDonsRecap() {
