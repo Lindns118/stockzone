@@ -6964,7 +6964,7 @@ function enterVetementsMode() {
   vetCatFilter = 'all';
   const vc = document.getElementById('vet-content');
   const savedTab = localStorage.getItem('sz_vet_tab');
-  const validTabs = ['packs','distribution','personnes','dispo','chaussures','encours'];
+  const validTabs = ['packs','distribution','personnes','dispo','chaussures','encours','adistribuer'];
   if (savedTab && validTabs.includes(savedTab)) {
     currentVetTab = 'stock'; // reset before setVetTab
     if (vc) vc.style.display = 'none';
@@ -6988,7 +6988,7 @@ function exitVetementsMode() {
 function buildVetNavTabs() {
   const tabs = document.getElementById('vet-cat-tabs');
   if (!tabs) return;
-  let html = [{id:'stock',icon:'🧥',lbl:'Zone'},{id:'packs',icon:'📦',lbl:'Packs'},{id:'distribution',icon:'🎁',lbl:'Distribution'},{id:'personnes',icon:'👥',lbl:'Personnes'},{id:'dispo',icon:'📊',lbl:'Dispo'},{id:'chaussures',icon:'👟',lbl:'Chaussures'},{id:'dons-vet',icon:'📋',lbl:'Dons'},{id:'encours',icon:'⏳',lbl:'En cours'}].map(t => {
+  let html = [{id:'stock',icon:'🧥',lbl:'Zone'},{id:'packs',icon:'📦',lbl:'Packs'},{id:'distribution',icon:'🎁',lbl:'Distribution'},{id:'personnes',icon:'👥',lbl:'Personnes'},{id:'dispo',icon:'📊',lbl:'Dispo'},{id:'chaussures',icon:'👟',lbl:'Chaussures'},{id:'dons-vet',icon:'📋',lbl:'Dons'},{id:'adistribuer',icon:'📌',lbl:'À distribuer'+(_nbADistribuer()?` (${_nbADistribuer()})`:'')},{id:'encours',icon:'⏳',lbl:'En cours'}].map(t => {
     const active = currentVetTab===t.id ? ' active' : '';
     return `<button class="vet-nav-btn${active}" onclick="setVetTab('${t.id}')">${t.icon} ${t.lbl}</button>`;
   }).join('');
@@ -7074,6 +7074,7 @@ function setVetTab(tab) {
     else if (tab === 'dispo') { _personnesScrollY=0; _personnesSearchQuery=''; showPackDispoView(); }
     else if (tab === 'chaussures') vc.innerHTML = buildChaussuresTabHTML();
     else if (tab === 'encours') vc.innerHTML = buildEnCoursHTML('vetements');
+    else if (tab === 'adistribuer') vc.innerHTML = buildADistribuerHTML();
     else if (tab === 'dons-vet') { _vetDonsQuery=''; _vetDonsArticleQuery=''; _vetDonsPage=0; _vetDonsSelected=new Set(); vc.innerHTML = buildVetDonsTabHTML(); renderVetDonsList(); }
   }
   buildVetNavTabs();
@@ -7708,20 +7709,106 @@ function buildDistribHTML() {
   return packsGrid + personSection + sizesSec + confirmBtn + donUnique;
 }
 
+// ===== À DISTRIBUER =====
+function _pendingList(){
+  const out=[];
+  (S.attributions||[]).forEach(a=>(a.pending||[]).forEach(it=>out.push({a,it})));
+  return out;
+}
+function _nbADistribuer(){ return _pendingList().length; }
+function buildADistribuerHTML(){
+  const list=_pendingList();
+  if(!list.length) return `<div class="empty-state" style="padding:40px 0"><div class="ei">📌</div><h3>Rien à distribuer</h3><p>Dans Distribution, cochez « À distribuer » sur un article d'un pack pour le retrouver ici.</p></div>`;
+  const byP={};
+  list.forEach(x=>{const k=(x.a.person||'—').toLowerCase();(byP[k]=byP[k]||{person:x.a.person||'—',rows:[]}).rows.push(x);});
+  const groups=Object.values(byP).sort((a,b)=>a.person.localeCompare(b.person,'fr',{sensitivity:'base'}));
+  const prods=S.zones.vetements?.products||[];
+  return `<div style="padding-bottom:90px">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5">Articles prévus mais pas encore remis. Ils <b>ne sortent pas du stock</b> et ne comptent pas comme donnés. <b>✅ Distribué</b> les retire du stock et les compte dans les Stats à la date choisie (même si le stock est à 0).</div>
+    ${groups.map(g=>`<div style="background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-weight:800;font-size:15px;flex:1">👤 ${esc(g.person)}</div>
+        ${g.rows.length>1?`<button onclick="validateADistribuer(${esc(JSON.stringify(g.rows.map(x=>x.it.id)))})" style="padding:6px 10px;border:none;border-radius:8px;background:#16a34a;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">✅ Tout distribué</button>`:''}</div>
+      ${g.rows.map(({a,it})=>{const p=prods.find(x=>x.id===it.productId);const st=p?(it.size&&p.sizes?(p.sizes[it.size]||0):p.qty):0;
+        return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--gray2)">
+          <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">${esc(it.name)}${it.size?` <span style="color:#7c3aed;font-weight:800">${esc(it.size)}</span>`:''}${it.qty>1?` <span style="color:var(--text2)">× ${it.qty}</span>`:''}</div>
+          <div style="font-size:11px;color:var(--text2)">${esc(a.packName||'Don')} du ${_fdFr((a.date||'').slice(0,10))} · stock ${st}</div></div>
+          <button onclick="validateADistribuer(['${it.id}'])" style="padding:8px 10px;border:none;border-radius:9px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">✅ Distribué</button>
+          <button onclick="refuseADistribuer('${it.id}')" title="Ne plus distribuer (non voulu)" style="padding:8px 10px;border:1.5px solid var(--gray2);border-radius:9px;background:#fff;color:#dc2626;font-size:13px;cursor:pointer;font-family:inherit">✗</button>
+        </div>`;}).join('')}
+    </div>`).join('')}
+  </div>`;
+}
+function _refreshADistribuer(){ if(currentVetTab==='adistribuer') setVetTab('adistribuer'); else buildVetNavTabs(); }
+function validateADistribuer(ids){
+  const sel=_pendingList().filter(x=>ids.includes(x.it.id)); if(!sel.length) return;
+  const box=document.createElement('div');
+  box.id='adist-box';
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:16px';
+  box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px">
+    <div style="font-size:17px;font-weight:800">✅ Distribué</div>
+    <div style="font-size:13px;color:var(--text2);margin:4px 0 12px">${esc(sel[0].a.person||'')} : ${sel.map(x=>esc(x.it.name)+(x.it.size?' '+esc(x.it.size):'')+(x.it.qty>1?' ×'+x.it.qty:'')).join(', ')}</div>
+    <label class="fl">Date de distribution</label><input type="date" id="ad-date" class="fi" value="${today()}" style="margin-bottom:14px">
+    <button id="ad-ok" class="btn-primary btn-green">✅ Valider : retirer du stock</button>
+    <button id="ad-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
+  </div>`;
+  document.body.appendChild(box);
+  box.querySelector('#ad-cancel').onclick=()=>box.remove();
+  box.onclick=e=>{if(e.target===box)box.remove();};
+  box.querySelector('#ad-ok').onclick=()=>{
+    const d=box.querySelector('#ad-date').value||today();
+    const date=d===today()?nowIso():d+'T12:00:00.000Z';
+    const zd=S.zones.vetements; const byAttr={};
+    sel.forEach(({a,it})=>{(byAttr[a.id]=byAttr[a.id]||{a,its:[]}).its.push(it);});
+    let n=0;
+    Object.values(byAttr).forEach(({a,its})=>{
+      const items=[];
+      its.forEach(it=>{
+        const p=zd?.products.find(x=>x.id===it.productId); if(!p) return;
+        applyDon(p,it.qty,it.size||null,date,a.person);
+        items.push({productId:it.productId,name:it.name,qty:it.qty,size:it.size||null});
+        a.pending=(a.pending||[]).filter(x=>x.id!==it.id); n++;
+      });
+      if(!a.pending.length) delete a.pending;
+      if(items.length) S.attributions.push({id:uid(),person:a.person,packId:a.packId,packName:(a.packName||'Don')+' (complément)',date,items,fromAttrId:a.id});
+    });
+    save(); box.remove(); renderProducts(); _refreshADistribuer();
+    toast(`✅ ${n} article(s) distribué(s) — retiré(s) du stock`,'success');
+  };
+}
+async function refuseADistribuer(id){
+  const x=_pendingList().find(y=>y.it.id===id); if(!x) return;
+  const ok=await confirm2('Ne plus distribuer ?',`${x.it.name}${x.it.size?' '+x.it.size:''} pour ${x.a.person} passe en « non voulu ». Le stock ne change pas.`,'Non voulu');
+  if(!ok) return;
+  x.a.pending=x.a.pending.filter(y=>y.id!==id); if(!x.a.pending.length) delete x.a.pending;
+  (x.a.refused=x.a.refused||[]).push({productId:x.it.productId,name:x.it.name,size:x.it.size||null});
+  save(); _refreshADistribuer(); toast('Article passé en « non voulu »');
+}
 function refusedTxt(a){
-  const r=(a&&a.refused)||[]; if(!r.length) return '';
-  return ` <span style="color:#dc2626;font-weight:600">· ✗ Non voulu : ${r.map(i=>esc(i.name)+(i.size?` (${esc(i.size)})`:'')).join(', ')}</span>`;
+  const lab=l=>l.map(i=>esc(i.name)+(i.size?` (${esc(i.size)})`:'')+(i.qty>1?` ×${i.qty}`:'')).join(', ');
+  const r=(a&&a.refused)||[], pd=(a&&a.pending)||[];
+  return (pd.length?` <span style="color:#b45309;font-weight:600">· ⏳ À distribuer : ${lab(pd)}</span>`:'')
+       + (r.length?` <span style="color:#dc2626;font-weight:600">· ✗ Non voulu : ${lab(r)}</span>`:'');
 }
 function toggleDistribRefused(pid){
   if(!distribState.refused) distribState.refused={};
-  if(distribState.refused[pid]) delete distribState.refused[pid]; else distribState.refused[pid]=true;
+  if(!distribState.pending) distribState.pending={};
+  if(distribState.refused[pid]) delete distribState.refused[pid]; else { distribState.refused[pid]=true; delete distribState.pending[pid]; }
+  refreshDistribView();
+}
+function toggleDistribPending(pid){
+  if(!distribState.refused) distribState.refused={};
+  if(!distribState.pending) distribState.pending={};
+  if(distribState.pending[pid]) delete distribState.pending[pid]; else { distribState.pending[pid]=true; delete distribState.refused[pid]; }
   refreshDistribView();
 }
 function _refusedBox(pid,qty){
-  const r=!!(distribState.refused||{})[pid];
-  return `<span style="font-size:12px;font-weight:${r?800:400};color:${r?'#dc2626':'#6b7280'}">${r?'✗':'× '+qty}</span>
-    <label style="margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:${r?'#dc2626':'#6b7280'};cursor:pointer;white-space:nowrap" onclick="event.stopPropagation()">
-      <input type="checkbox" ${r?'checked':''} onchange="toggleDistribRefused('${pid}')" style="width:16px;height:16px;cursor:pointer;accent-color:#dc2626">Non voulu</label>`;
+  const r=!!(distribState.refused||{})[pid], pd=!!(distribState.pending||{})[pid];
+  const lbl=(on,color)=>`display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:${on?color:'#6b7280'};cursor:pointer;white-space:nowrap`;
+  return `<span style="font-size:12px;font-weight:${r||pd?800:400};color:${r?'#dc2626':pd?'#b45309':'#6b7280'}">${r?'✗':pd?'⏳':'× '+qty}</span>
+    <span style="margin-left:auto;display:inline-flex;gap:10px" onclick="event.stopPropagation()">
+      <label style="${lbl(pd,'#b45309')}"><input type="checkbox" ${pd?'checked':''} onchange="toggleDistribPending('${pid}')" style="width:16px;height:16px;cursor:pointer;accent-color:#d97706">À distribuer</label>
+      <label style="${lbl(r,'#dc2626')}"><input type="checkbox" ${r?'checked':''} onchange="toggleDistribRefused('${pid}')" style="width:16px;height:16px;cursor:pointer;accent-color:#dc2626">Non voulu</label>
+    </span>`;
 }
 function buildSizeSectionHTML() {
   const pack = (S.vetPacks||[]).find(p=>p.id===distribState.packId);
@@ -7735,7 +7822,7 @@ function buildSizeSectionHTML() {
     const product = getGiletSubstitute(item.productId, personStatut, zd.products) || base;
     const effectiveId = product.id;
     if (!product.sized) {
-      return `<div class="dsz-card"${(distribState.refused||{})[effectiveId]?' style="opacity:.6"':''}><div class="dsz-name" style="display:flex;align-items:center;gap:6px">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div><div style="font-size:13px;color:#6b7280">Sans taille</div></div>`;
+      return `<div class="dsz-card"${(distribState.refused||{})[effectiveId]?' style="opacity:.6"':(distribState.pending||{})[effectiveId]?' style="background:#fffbeb"':''}><div class="dsz-name" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div><div style="font-size:13px;color:#6b7280">Sans taille</div></div>`;
     }
     const sizes = product.sizes || {};
     const sel = distribState.sizes[effectiveId] || '';
@@ -7744,10 +7831,12 @@ function buildSizeSectionHTML() {
       return `<button class="sz-btn${sel===s?' sel':''}${stock===0?' zero':''}" onclick="selectDistribSize('${effectiveId}','${s}')">${s}<br><span style="font-size:10px;opacity:.7">${stock}</span></button>`;
     }).join('');
     const ref = !!(distribState.refused||{})[effectiveId];
-    return `<div class="dsz-card"${ref?' style="background:#fafafa"':''}>
-      <div class="dsz-name" style="display:flex;align-items:center;gap:6px">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div>
+    const pend = !!(distribState.pending||{})[effectiveId];
+    return `<div class="dsz-card"${ref?' style="background:#fafafa"':pend?' style="background:#fffbeb"':''}>
+      <div class="dsz-name" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(product.name)} ${_refusedBox(effectiveId,item.qty)}</div>
       <div class="sz-btns"${ref?' style="opacity:.6"':''}>${btns}</div>
       ${ref?'<div style="font-size:11px;color:#6b7280;margin-top:4px">Non distribué, ne sort pas du stock. La taille choisie est gardée pour la personne.</div>':''}
+      ${pend?'<div style="font-size:11px;color:#b45309;margin-top:4px">À distribuer plus tard : ne sort pas du stock pour l\'instant. Retrouvez-le dans l\'onglet 📌 À distribuer.</div>':''}
     </div>`;
   }).join('');
 }
@@ -7755,6 +7844,7 @@ function buildSizeSectionHTML() {
 function selectDistribPack(packId) {
   distribState.packId = distribState.packId === packId ? null : packId;
   distribState.refused = {};
+  distribState.pending = {};
   if (distribState.packId) loadPersonSizesIfKnown();
   refreshDistribView();
 }
@@ -7818,8 +7908,8 @@ function confirmDistrib() {
   const zd = S.zones.vetements;
   const dateVal = parseDateInput(document.getElementById('distrib-date')?.value);
   const now = dateVal ? dateVal + 'T12:00:00.000Z' : nowIso();
-  const itemsRecord = [], refusedRecord = [];
-  const refused = distribState.refused || {};
+  const itemsRecord = [], refusedRecord = [], pendingRecord = [];
+  const refused = distribState.refused || {}, pendingSel = distribState.pending || {};
   const preInv = document.getElementById('distrib-pre-inv')?.checked || false;
   const personObj = (S.persons||[]).find(p=>p.name.toLowerCase()===person.toLowerCase());
   const personStatut = personObj?.statut || '';
@@ -7830,13 +7920,14 @@ function confirmDistrib() {
     const effectiveId = product.id;
     const size = distribState.sizes[effectiveId] || distribState.sizes[item.productId] || null;
     if (refused[effectiveId]) { refusedRecord.push({productId:effectiveId, name:product.name, size}); return; }
+    if (pendingSel[effectiveId]) { pendingRecord.push({id:uid(), productId:effectiveId, name:product.name, qty:item.qty, size}); return; }
     if (!preInv) applyDon(product, item.qty, size, now, person);
     itemsRecord.push({productId:effectiveId, name:product.name, qty:item.qty, size});
   });
-  if (!itemsRecord.length) { toast('Tous les articles sont « non voulus » : rien à distribuer', 'warning'); return; }
+  if (!itemsRecord.length && !pendingRecord.length) { toast('Tous les articles sont « non voulus » : rien à distribuer', 'warning'); return; }
   if (!S.attributions) S.attributions = [];
   const newAttrId = uid();
-  S.attributions.push({id:newAttrId, person, packId:pack.id, packName:pack.name, date:now, items:itemsRecord, ...(refusedRecord.length?{refused:refusedRecord}:{}), preInventory: preInv||undefined});
+  S.attributions.push({id:newAttrId, person, packId:pack.id, packName:pack.name, date:now, items:itemsRecord, ...(refusedRecord.length?{refused:refusedRecord}:{}), ...(pendingRecord.length?{pending:pendingRecord}:{}), preInventory: preInv||undefined});
   updatePersonSizes(person, distribState.sizes);
   save();
   renderProducts();
