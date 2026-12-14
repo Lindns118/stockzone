@@ -5435,6 +5435,133 @@ function exportCmpSizeYearCSV(pid) {
 }
 
 
+// Utilisation mensuelle d'un produit sur une année (réparti par jour entre deux inventaires)
+function calcMonthlyUse(p, year){
+  const m=new Array(13).fill(0);
+  const yStart=new Date(Date.UTC(year,0,1)), yEnd=new Date(Date.UTC(year+1,0,1));
+  const invs=(p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date&&/^\d{4}-\d{2}-\d{2}/.test(h.date)).sort((a,b)=>new Date(a.date)-new Date(b.date));
+  let intervals=0;
+  for(let i=1;i<invs.length;i++){
+    const prev=invs[i-1],cur=invs[i], a=new Date(prev.date), b=new Date(cur.date);
+    if(b<=yStart||a>=yEnd) continue;
+    const inI=h=>new Date(h.date)>a&&new Date(h.date)<=b;
+    const liv=p.history.filter(h=>h.type==='livraison'&&inI(h)).reduce((t,h)=>t+h.qty,0);
+    const adj=p.history.filter(h=>['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&inI(h)).reduce((t,h)=>t+h.qty,0);
+    const cons=Math.max(0,prev.qty+liv+adj-cur.qty)+horsStockIn(p,prev.date,cur.date);
+    const d0=Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()), d1=Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),b.getUTCDate());
+    const days=Math.max(1,Math.round((d1-d0)/86400000));
+    intervals++;
+    for(let t=d0+86400000;t<=d1;t+=86400000){const d=new Date(t);if(d>=yStart&&d<yEnd) m[d.getUTCMonth()+1]+=cons/days;}
+  }
+  const cFrom=invs.length>=2?new Date(invs[0].date):null, cTo=invs.length>=2?new Date(invs[invs.length-1].date):null;
+  let dons=0;
+  (p.history||[]).filter(h=>h.type==='don'&&h.qty>0&&h.date&&h.date.slice(0,4)===String(year)).forEach(h=>{
+    const d=new Date(h.date); if(cFrom&&d>=cFrom&&d<=cTo) return;
+    m[parseInt(h.date.slice(5,7))]+=h.qty; dons++;
+  });
+  return {months:m, total:m.reduce((t,v)=>t+v,0), hasData:intervals>0||dons>0};
+}
+
+function exportAnnualXLSX(year){
+  year=year||new Date().getFullYear();
+  const Y=String(year), MN=['Jan','Fév','Mar','Avr','Mai','Jun','Jul','Aoû','Sep','Oct','Nov','Déc'];
+  const R=(v,n=2)=>v===''||v==null||!isFinite(v)?'':Math.round(v*10**n)/10**n;
+  const H=a=>a.map(v=>({v,s:'head'}));
+  const D=t=>{const x=(t||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})$/);return x?new Date(+x[1],+x[2]-1,+x[3]):t;};
+  const top=(t,extra)=>[[{v:t,s:'title'}],[{v:`Année ${year} · exporté le ${new Date().toLocaleDateString('fr-FR')}${extra?' · '+extra:''}`,s:'sub'}],[]];
+  const endOfMonth=mo=>new Date(Date.UTC(year,mo,0,23,59)).toISOString();
+  const zones=Object.entries(S.zones).filter(([k,z])=>Array.isArray(z.products));
+  const sheets=[], summary=[]; let mixed=false;
+  const zoneSheets=[];
+  zones.forEach(([k,z])=>{
+    const rows=top(`${z.icon||''} ${z.name} — détail annuel`.trim(),'utilisé = consommé ou distribué, réparti par jour entre deux inventaires');
+    rows.push(H(['Catégorie','Produit','Unité','Prix unité actuel','Livré (qté)','Livré (€)','Utilisé (qté)','Utilisé (€)',...MN,'Moy. / mois','Stock actuel','Valeur stock (€)','Remarque']));
+    const tot={liv:0,livE:0,use:0,useE:0,val:0,m:new Array(13).fill(0)}; let noPrice=0;
+    [...z.products].sort((a,b)=>(a.category||'').localeCompare(b.category||'','fr')||a.name.localeCompare(b.name,'fr')).forEach(p=>{
+      const pr=getProductPrice(p); if(pr&&pr.devise!=='EUR') mixed=true;
+      const eur=x=>x&&(x.devise||'EUR')==='EUR';
+      const livs=(p.history||[]).filter(h=>h.type==='livraison'&&(h.date||'').slice(0,4)===Y);
+      const livQ=livs.reduce((t,h)=>t+h.qty,0);
+      let livE=0,livPriced=true;
+      livs.forEach(h=>{const u=h.prix>0?{prix:h.prix,devise:h.devise||'EUR'}:priceAtDate(p,h.date);if(u&&eur(u))livE+=h.qty*u.prix;else livPriced=false;});
+      const mu=calcMonthlyUse(p,year);
+      let useE=0,usePriced=true;
+      for(let mo=1;mo<=12;mo++){ if(!mu.months[mo]) continue; const u=priceAtDate(p,endOfMonth(mo)); if(u&&eur(u)) useE+=mu.months[mo]*u.prix; else usePriced=false; }
+      const val=pr&&eur(pr)?Math.max(0,p.qty)*pr.prix:'';
+      if(!pr) noPrice++;
+      const months=mu.months.slice(1).filter(v=>v>0).length;
+      const note=[!pr?'pas de prix':'',!mu.hasData?'pas assez d\'inventaires':''].filter(Boolean).join(' · ');
+      rows.push([p.category||'',p.name,p.unit||'',pr?{v:pr.prix,s:'dec'}:{v:'',s:'dec'},{v:R(livQ),s:'int'},{v:livQ&&livPriced?R(livE):'',s:'dec'},{v:R(mu.total,1),s:'dec1'},{v:mu.total&&usePriced?R(useE):'',s:'dec'},
+        ...mu.months.slice(1).map(v=>({v:v?R(v,1):'',s:'dec1'})),{v:months?R(mu.total/months,1):'',s:'dec1'},{v:R(p.qty),s:'int'},{v:val===''?'':R(val),s:'dec'},note?{v:note,s:'warn'}:'']);
+      tot.liv+=livQ; tot.livE+=livE; tot.use+=mu.total; tot.useE+=useE; tot.val+=val||0; for(let mo=1;mo<=12;mo++) tot.m[mo]+=mu.months[mo];
+    });
+    rows.push([{v:'TOTAL',s:'total'},{v:`${z.products.length} produits`,s:'total'},{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.liv),s:'totalInt'},{v:R(tot.livE),s:'totalDec'},{v:R(tot.use,1),s:'totalDec'},{v:R(tot.useE),s:'totalDec'},
+      ...tot.m.slice(1).map(v=>({v:R(v,1),s:'totalDec'})),{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.val),s:'totalDec'},{v:'',s:'total'}]);
+    rows.push([{v:'Quantités additionnées toutes unités confondues. Utilisé (€) : prix en vigueur à la fin de chaque mois. Livré (€) : prix de la livraison, sinon prix en vigueur à sa date.',s:'sub'}]);
+    zoneSheets.push({name:z.name,rows,cols:[16,28,9,11,10,11,11,11,...MN.map(()=>7),10,10,12,26],freeze:4,filter:{row:4,cols:24}});
+    summary.push({z,n:z.products.length,livE:tot.livE,useE:tot.useE,val:tot.val,noPrice});
+  });
+  // Résumé
+  {
+    const rows=top('Rapport annuel — résumé', mixed?'totaux en € uniquement (articles en autre devise non comptés)':'');
+    rows.push(H(['Zone','Produits','Sans prix','Livré (€)','Utilisé / distribué (€)','Valeur du stock actuelle (€)']));
+    summary.forEach(x=>rows.push([`${x.z.icon||''} ${x.z.name}`.trim(),{v:x.n,s:'int'},{v:x.noPrice,s:'int'},{v:R(x.livE),s:'dec'},{v:R(x.useE),s:'dec'},{v:R(x.val),s:'dec'}]));
+    const t=k=>R(summary.reduce((a,x)=>a+(x[k]||0),0));
+    rows.push([{v:'TOTAL',s:'total'},{v:t('n'),s:'totalInt'},{v:t('noPrice'),s:'totalInt'},{v:t('livE'),s:'totalDec'},{v:t('useE'),s:'totalDec'},{v:t('val'),s:'totalDec'}]);
+    rows.push([]);
+    rows.push([{v:'Les produits sans prix ne sont pas comptés dans les montants : ajoutez un prix dans la fiche produit → ⚙️ Options.',s:'sub'}]);
+    sheets.push({name:'Résumé',rows,cols:[26,11,11,14,22,26],freeze:4});
+  }
+  sheets.push(...zoneSheets);
+  // Vêtements distribués par taille
+  {
+    const prods=S.zones.vetements?.products||[];
+    const agg={};
+    (S.attributions||[]).filter(a=>(a.date||'').slice(0,4)===Y).forEach(a=>(a.items||[]).forEach(i=>{
+      const q=parseFloat(i.qty)||0; if(!(q>0)) return;
+      const p=prods.find(x=>x.id===i.productId)||prods.find(x=>x.name.toLowerCase()===(i.name||'').toLowerCase());
+      const key=p?p.id:'n:'+(i.name||'?');
+      const r=agg[key]=agg[key]||{name:p?p.name:(i.name||'?'),sizes:{},total:0,cost:0,units:new Set(),noPrice:false};
+      const sz=i.size?String(i.size):'Sans taille';
+      r.sizes[sz]=(r.sizes[sz]||0)+q; r.total+=q;
+      const u=priceAtDate(p,a.date); if(u){r.cost+=q*u.prix;r.units.add(u.prix.toFixed(2).replace('.',','));} else r.noPrice=true;
+    }));
+    const list=Object.values(agg);
+    if(list.length){
+      const LET=['XXS','XS','S','M','L','XL','2XL','3XL','4XL','5XL','6XL'], isNum=z=>!isNaN(Number(z));
+      const ord=(a,b)=>{if(a==='Sans taille')return 1;if(b==='Sans taille')return -1;const ia=LET.indexOf(a),ib=LET.indexOf(b);if(ia>=0&&ib>=0)return ia-ib;if(ia>=0)return -1;if(ib>=0)return 1;if(isNum(a)&&isNum(b))return a-b;return a.localeCompare(b,'fr');};
+      const numeric=r=>{const k=Object.keys(r.sizes).filter(z=>z!=='Sans taille');return k.length&&k.every(isNum);};
+      const rows=top('Vêtements distribués par taille','prix au jour de chaque don');
+      [['Vêtements',list.filter(r=>!numeric(r))],['Chaussures et tailles numériques',list.filter(numeric)]].filter(g=>g[1].length).forEach(([title,g],gi)=>{
+        if(gi) rows.push([]);
+        rows.push([{v:title,s:'section'}]);
+        const cols=[...new Set(g.flatMap(r=>Object.keys(r.sizes)))].sort(ord);
+        rows.push(H(['Article',...cols,'Total','Prix unité (€)','Prix total (€)']));
+        g.sort((a,b)=>a.name.localeCompare(b.name,'fr')).forEach(r=>rows.push([r.name,...cols.map(c=>({v:r.sizes[c]||'',s:'int'})),{v:r.total,s:'totalInt'},r.units.size?[...r.units].join(' / '):{v:'—',s:'warn'},{v:r.cost?R(r.cost):'',s:'dec'}]));
+        rows.push([{v:'TOTAL',s:'total'},...cols.map(c=>({v:g.reduce((t,r)=>t+(r.sizes[c]||0),0),s:'totalInt'})),{v:g.reduce((t,r)=>t+r.total,0),s:'totalInt'},{v:'',s:'total'},{v:R(g.reduce((t,r)=>t+r.cost,0)),s:'totalDec'}]);
+      });
+      sheets.push({name:'Vêtements par taille',rows,cols:[28,...new Array(20).fill(7),9,14,13]});
+    }
+  }
+  // Livraisons
+  {
+    const rows=top('Livraisons de l\'année');
+    rows.push(H(['Zone','Produit','Date','Quantité','Unité','Détail tailles','Fournisseur','Prix unité (€)','Montant (€)','Origine du prix']));
+    let n=0,tot=0;
+    zones.forEach(([k,z])=>z.products.forEach(p=>(p.history||[]).filter(h=>h.type==='livraison'&&(h.date||'').slice(0,4)===Y).sort((a,b)=>a.date.localeCompare(b.date)).forEach(h=>{
+      const u=h.prix>0?{prix:h.prix,devise:h.devise||'EUR'}:priceAtDate(p,h.date);
+      const mt=u&&(u.devise||'EUR')==='EUR'?h.qty*u.prix:'';
+      if(mt!=='') tot+=mt; n++;
+      rows.push([z.name,p.name,{v:D(h.date),s:'date'},{v:R(h.qty),s:'int'},p.unit||'',h.sizes?Object.entries(h.sizes).map(([a,b])=>a+' : '+b).join(' / '):'',h.fournisseur||'',{v:u?u.prix:'',s:'dec'},{v:mt===''?'':R(mt),s:'dec'},u?(h.prix>0?'livraison':'prix en vigueur'):{v:'pas de prix',s:'warn'}]);
+    })));
+    if(!n) rows.push(['Aucune livraison cette année']);
+    else rows.push([{v:'TOTAL',s:'total'},{v:`${n} livraisons`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{v:R(tot),s:'totalDec'},{v:'',s:'total'}]);
+    sheets.push({name:'Livraisons',rows,cols:[14,28,12,10,9,26,20,13,13,16],freeze:4,filter:n?{row:4,cols:10}:null});
+  }
+  downloadBlob(buildXlsx(sheets),`rapport_annuel_stockzone_${year}.xlsx`);
+  toast(`📥 Rapport ${year} généré`,'success');
+}
+
 function buildStockValueCard(zones){
   const byDev={},perZone=[];let missing=0,priced=0;
   zones.forEach(([k,z])=>{
@@ -5509,6 +5636,14 @@ function renderStats() {
     <!-- VUE GLOBALE -->
     <div id="sp-overview" class="stats-panel active">
       ${buildStockValueCard(zones)}
+      <div class="chart-card">
+        <div class="cc-title">📑 Rapport annuel Excel — toutes les zones</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:8px">Par produit : prix, livré, utilisé / distribué (de janvier à décembre), stock et valeur — Entrepôt, Office, Vêtements… + vêtements distribués par taille et toutes les livraisons.</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="annual-year" style="padding:9px 10px;border-radius:10px;border:1.5px solid var(--gray2);font-size:14px">${(()=>{const ys=new Set([new Date().getFullYear()]);Object.values(S.zones).forEach(z=>z.products.forEach(p=>(p.history||[]).forEach(h=>{const y=parseInt((h.date||'').slice(0,4));if(y>2000)ys.add(y);})));(S.attributions||[]).forEach(a=>{const y=parseInt((a.date||'').slice(0,4));if(y>2000)ys.add(y);});return [...ys].sort((a,b)=>b-a).map(y=>`<option>${y}</option>`).join('');})()}</select>
+          <button onclick="exportAnnualXLSX(parseInt(document.getElementById('annual-year').value))" style="flex:1;padding:10px 14px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">📥 Télécharger le rapport Excel</button>
+        </div>
+      </div>
       <div class="chart-card">
         <div class="cc-title">Répartition du stock actuel</div>
         <div class="donut-row">
