@@ -5070,7 +5070,7 @@ function _zipStore(files){
 // sheets: [{name, cols:[largeurs], rows:[[cellule…]], freeze:n°ligne, filter:{row,cols}}]
 // cellule : valeur simple ou {v, s:'title'|'sub'|'head'|'int'|'dec'|'dec1'|'date'|'total'|'totalInt'|'totalDec'|'warn'|'section'}
 function buildXlsx(sheets){
-  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13};
+  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14};
   const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
   const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
   const sheetXml=sh=>{
@@ -5086,6 +5086,7 @@ function buildXlsx(sheets){
         const o=(c!==null&&typeof c==='object'&&!(c instanceof Date))?c:{v:c};
         let v=o.v,s=ST[o.s||'']||0,ref=colL(ci)+(ri+1);
         if(!o.s&&sh.freeze&&ri+1>sh.freeze) s=ST.txt;
+        if(o.f){ x+=`<c r="${ref}" s="${s}"><f>${esc(o.f)}</f></c>`; return; } // sans valeur en cache : recalcul garanti à l'ouverture
         if(v===null||v===undefined||v===''){ if(s) x+=`<c r="${ref}" s="${s}"/>`; return; }
         if(v instanceof Date){ v=(Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())-Date.UTC(1899,11,30))/86400000; if(!o.s)s=ST.date; }
         if(typeof v==='number'&&isFinite(v)) x+=`<c r="${ref}" s="${s}"><v>${v}</v></c>`;
@@ -5101,9 +5102,9 @@ function buildXlsx(sheets){
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
    +'<numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.0"/></numFmts>'
    +'<fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF1A1F6E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FFB45309"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font></fonts>'
-   +'<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill></fills>'
+   +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill></fills>'
    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders>'
-   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="14">'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="15">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
@@ -5118,11 +5119,12 @@ function buildXlsx(sheets){
    +'<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
+   +'<xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
     {name:'_rels/.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
-    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets></workbook>'},
+    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'},
     {name:'xl/_rels/workbook.xml.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
     {name:'xl/styles.xml',data:styles},
     ...sheets.map((sh,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(sh)}))
@@ -5472,6 +5474,10 @@ function exportAnnualXLSX(year){
   const endOfMonth=mo=>new Date(Date.UTC(year,mo,0,23,59)).toISOString();
   const zones=Object.entries(S.zones).filter(([k,z])=>Array.isArray(z.products));
   const sheets=[], summary=[]; let mixed=false;
+  const CL=i=>{let t='';i++;while(i){const q=(i-1)%26;t=String.fromCharCode(65+q)+t;i=Math.floor((i-1)/26);}return t;};
+  const SN=n=>String(n).replace(/[\\\/?*\[\]:]/g,'').slice(0,31);
+  const REF=(sheet,cell)=>`'${SN(sheet).replace(/'/g,"''")}'!${cell}`;
+  const NOTE_IN='Cases jaunes : prix à compléter. Tapez le prix : les montants, totaux et le résumé se recalculent.';
   const zoneSheets=[];
   zones.forEach(([k,z])=>{
     const rows=top(`${z.icon||''} ${z.name} — détail annuel`.trim(),'utilisé = consommé ou distribué, réparti par jour entre deux inventaires');
@@ -5491,25 +5497,35 @@ function exportAnnualXLSX(year){
       if(!pr) noPrice++;
       const months=mu.months.slice(1).filter(v=>v>0).length;
       const note=[!pr?'pas de prix':'',!mu.hasData?'pas assez d\'inventaires':''].filter(Boolean).join(' · ');
-      rows.push([p.category||'',p.name,p.unit||'',pr?{v:pr.prix,s:'dec'}:{v:'',s:'dec'},{v:R(livQ),s:'int'},{v:livQ&&livPriced?R(livE):'',s:'dec'},{v:R(mu.total,1),s:'dec1'},{v:mu.total&&usePriced?R(useE):'',s:'dec'},
-        ...mu.months.slice(1).map(v=>({v:v?R(v,1):'',s:'dec1'})),{v:months?R(mu.total/months,1):'',s:'dec1'},{v:R(p.qty),s:'int'},{v:val===''?'':R(val),s:'dec'},note?{v:note,s:'warn'}:'']);
+      const r=rows.length+1;
+      const fm=(col)=>({f:`IF($D${r}="","",${col}${r}*$D${r})`,s:'dec'});
+      rows.push([p.category||'',p.name,p.unit||'',pr?{v:pr.prix,s:'dec'}:{v:'',s:'input'},{v:R(livQ),s:'int'},pr?{v:livQ&&livPriced?R(livE):'',s:'dec'}:fm('E'),{v:R(mu.total,1),s:'dec1'},pr?{v:mu.total&&usePriced?R(useE):'',s:'dec'}:fm('G'),
+        ...mu.months.slice(1).map(v=>({v:v?R(v,1):'',s:'dec1'})),{v:months?R(mu.total/months,1):'',s:'dec1'},{v:R(p.qty),s:'int'},pr?{v:val===''?'':R(val),s:'dec'}:fm('V'),note?{v:note.replace('pas de prix','prix à compléter (case jaune)'),s:'warn'}:'']);
       tot.liv+=livQ; tot.livE+=livE; tot.use+=mu.total; tot.useE+=useE; tot.val+=val||0; for(let mo=1;mo<=12;mo++) tot.m[mo]+=mu.months[mo];
     });
-    rows.push([{v:'TOTAL',s:'total'},{v:`${z.products.length} produits`,s:'total'},{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.liv),s:'totalInt'},{v:R(tot.livE),s:'totalDec'},{v:R(tot.use,1),s:'totalDec'},{v:R(tot.useE),s:'totalDec'},
-      ...tot.m.slice(1).map(v=>({v:R(v,1),s:'totalDec'})),{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.val),s:'totalDec'},{v:'',s:'total'}]);
+    const r1=5, rN=rows.length, rT=rows.length+1;
+    const SUMF=(c,v)=>({f:rN>=r1?`SUM(${c}${r1}:${c}${rN})`:'0',v:R(v),s:'totalDec'});
+    rows.push([{v:'TOTAL',s:'total'},{v:`${z.products.length} produits`,s:'total'},{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.liv),s:'totalInt'},SUMF('F',tot.livE),{v:R(tot.use,1),s:'totalDec'},SUMF('H',tot.useE),
+      ...tot.m.slice(1).map(v=>({v:R(v,1),s:'totalDec'})),{v:'',s:'total'},{v:'',s:'total'},SUMF('W',tot.val),{v:'',s:'total'}]);
     rows.push([{v:'Quantités additionnées toutes unités confondues. Utilisé (€) : prix en vigueur à la fin de chaque mois. Livré (€) : prix de la livraison, sinon prix en vigueur à sa date.',s:'sub'}]);
+    if(noPrice) rows.push([{v:NOTE_IN,s:'warn'}]);
     zoneSheets.push({name:z.name,rows,cols:[16,28,9,11,10,11,11,11,...MN.map(()=>7),10,10,12,26],freeze:4,filter:{row:4,cols:24}});
-    summary.push({z,n:z.products.length,livE:tot.livE,useE:tot.useE,val:tot.val,noPrice});
+    summary.push({z,n:z.products.length,livE:tot.livE,useE:tot.useE,val:tot.val,noPrice,sheet:z.name,rT,r1,rN});
   });
   // Résumé
   {
     const rows=top('Rapport annuel — résumé', mixed?'totaux en € uniquement (articles en autre devise non comptés)':'');
     rows.push(H(['Zone','Produits','Sans prix','Livré (€)','Utilisé / distribué (€)','Valeur du stock actuelle (€)']));
-    summary.forEach(x=>rows.push([`${x.z.icon||''} ${x.z.name}`.trim(),{v:x.n,s:'int'},{v:x.noPrice,s:'int'},{v:R(x.livE),s:'dec'},{v:R(x.useE),s:'dec'},{v:R(x.val),s:'dec'}]));
+    const s1=rows.length+1;
+    summary.forEach(x=>rows.push([`${x.z.icon||''} ${x.z.name}`.trim(),{v:x.n,s:'int'},
+      x.rN>=x.r1?{f:`COUNTBLANK(${REF(x.sheet,'D'+x.r1+':D'+x.rN)})`,v:x.noPrice,s:'int'}:{v:0,s:'int'},
+      {f:REF(x.sheet,'F'+x.rT),v:R(x.livE),s:'dec'},{f:REF(x.sheet,'H'+x.rT),v:R(x.useE),s:'dec'},{f:REF(x.sheet,'W'+x.rT),v:R(x.val),s:'dec'}]));
+    const sN=rows.length;
     const t=k=>R(summary.reduce((a,x)=>a+(x[k]||0),0));
-    rows.push([{v:'TOTAL',s:'total'},{v:t('n'),s:'totalInt'},{v:t('noPrice'),s:'totalInt'},{v:t('livE'),s:'totalDec'},{v:t('useE'),s:'totalDec'},{v:t('val'),s:'totalDec'}]);
+    const ST_=(c,k,st)=>({f:`SUM(${c}${s1}:${c}${sN})`,v:t(k),s:st});
+    rows.push([{v:'TOTAL',s:'total'},ST_('B','n','totalInt'),ST_('C','noPrice','totalInt'),ST_('D','livE','totalDec'),ST_('E','useE','totalDec'),ST_('F','val','totalDec')]);
     rows.push([]);
-    rows.push([{v:'Les produits sans prix ne sont pas comptés dans les montants : ajoutez un prix dans la fiche produit → ⚙️ Options.',s:'sub'}]);
+    rows.push([{v:'Les produits sans prix ne sont pas comptés tant que leur prix n\'est pas renseigné : complétez les cases jaunes des feuilles de zone (ou la fiche produit → ⚙️ Options dans l\'app).',s:'sub'}]);
     sheets.push({name:'Résumé',rows,cols:[26,11,11,14,22,26],freeze:4});
   }
   sheets.push(...zoneSheets);
@@ -5537,9 +5553,17 @@ function exportAnnualXLSX(year){
         rows.push([{v:title,s:'section'}]);
         const cols=[...new Set(g.flatMap(r=>Object.keys(r.sizes)))].sort(ord);
         rows.push(H(['Article',...cols,'Total','Prix unité (€)','Prix total (€)']));
-        g.sort((a,b)=>a.name.localeCompare(b.name,'fr')).forEach(r=>rows.push([r.name,...cols.map(c=>({v:r.sizes[c]||'',s:'int'})),{v:r.total,s:'totalInt'},r.units.size?[...r.units].join(' / '):{v:'—',s:'warn'},{v:r.cost?R(r.cost):'',s:'dec'}]));
-        rows.push([{v:'TOTAL',s:'total'},...cols.map(c=>({v:g.reduce((t,r)=>t+(r.sizes[c]||0),0),s:'totalInt'})),{v:g.reduce((t,r)=>t+r.total,0),s:'totalInt'},{v:'',s:'total'},{v:R(g.reduce((t,r)=>t+r.cost,0)),s:'totalDec'}]);
+        const cT=CL(cols.length+1), cP=CL(cols.length+2), cM=CL(cols.length+3), g1=rows.length+1;
+        g.sort((a,b)=>a.name.localeCompare(b.name,'fr')).forEach(r=>{
+          const ri=rows.length+1, u=[...r.units];
+          const price=r.noPrice&&!u.length?{v:'',s:'input'}:(u.length===1&&!r.noPrice?{v:parseFloat(u[0].replace(',','.')),s:'dec'}:u.join(' / '));
+          const tot=r.noPrice&&!u.length?{f:`IF(${cP}${ri}="","",${cT}${ri}*${cP}${ri})`,s:'dec'}:{v:r.cost?R(r.cost):'',s:'dec'};
+          rows.push([r.name,...cols.map(c=>({v:r.sizes[c]||'',s:'int'})),{v:r.total,s:'totalInt'},price,tot]);
+        });
+        const gN=rows.length;
+        rows.push([{v:'TOTAL',s:'total'},...cols.map(c=>({v:g.reduce((t,r)=>t+(r.sizes[c]||0),0),s:'totalInt'})),{v:g.reduce((t,r)=>t+r.total,0),s:'totalInt'},{v:'',s:'total'},{f:`SUM(${cM}${g1}:${cM}${gN})`,v:R(g.reduce((t,r)=>t+r.cost,0)),s:'totalDec'}]);
       });
+      if(list.some(r=>r.noPrice&&!r.units.size)) rows.push([{v:NOTE_IN,s:'warn'}]);
       sheets.push({name:'Vêtements par taille',rows,cols:[28,...new Array(20).fill(7),9,14,13]});
     }
   }
@@ -5552,10 +5576,12 @@ function exportAnnualXLSX(year){
       const u=h.prix>0?{prix:h.prix,devise:h.devise||'EUR'}:priceAtDate(p,h.date);
       const mt=u&&(u.devise||'EUR')==='EUR'?h.qty*u.prix:'';
       if(mt!=='') tot+=mt; n++;
-      rows.push([z.name,p.name,{v:D(h.date),s:'date'},{v:R(h.qty),s:'int'},p.unit||'',h.sizes?Object.entries(h.sizes).map(([a,b])=>a+' : '+b).join(' / '):'',h.fournisseur||'',{v:u?u.prix:'',s:'dec'},{v:mt===''?'':R(mt),s:'dec'},u?(h.prix>0?'livraison':'prix en vigueur'):{v:'pas de prix',s:'warn'}]);
+      const ri=rows.length+1;
+      rows.push([z.name,p.name,{v:D(h.date),s:'date'},{v:R(h.qty),s:'int'},p.unit||'',h.sizes?Object.entries(h.sizes).map(([a,b])=>a+' : '+b).join(' / '):'',h.fournisseur||'',
+        u?{v:u.prix,s:'dec'}:{v:'',s:'input'},u?{v:mt===''?'':R(mt),s:'dec'}:{f:`IF(H${ri}="","",D${ri}*H${ri})`,s:'dec'},u?(h.prix>0?'livraison':'prix en vigueur'):{v:'à compléter (case jaune)',s:'warn'}]);
     })));
     if(!n) rows.push(['Aucune livraison cette année']);
-    else rows.push([{v:'TOTAL',s:'total'},{v:`${n} livraisons`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{v:R(tot),s:'totalDec'},{v:'',s:'total'}]);
+    else { rows.push([{v:'TOTAL',s:'total'},{v:`${n} livraisons`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{f:`SUM(I5:I${rows.length})`,v:R(tot),s:'totalDec'},{v:'',s:'total'}]); rows.push([{v:NOTE_IN,s:'warn'}]); }
     sheets.push({name:'Livraisons',rows,cols:[14,28,12,10,9,26,20,13,13,16],freeze:4,filter:n?{row:4,cols:10}:null});
   }
   downloadBlob(buildXlsx(sheets),`rapport_annuel_stockzone_${year}.xlsx`);
