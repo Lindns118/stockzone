@@ -2730,14 +2730,17 @@ function _priceTimeline(p){
     const hi=j>=0?rows[j].i:null; if(j>=0) rows.splice(j,1);
     rows.push({kind:'liv',h,hi,date:h.date,prix:h.prix,devise:h.devise||'EUR'});
   } });
+  rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   const cur=getProductPrice(p);
   if(!(p.prixHist||[]).length&&cur) rows.push({kind:'cur',date:null,prix:cur.prix,devise:cur.devise});
-  return rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  return rows;
 }
+// Prix de référence pour l'évolution : 1re livraison avec prix, sinon 1er prix enregistré
+function _priceRef(tl){ return tl.find(r=>r.kind==='liv')||tl[0]; }
 function buildPriceCardHTML(p){
   const tl=_priceTimeline(p), cur=getProductPrice(p);
   if(!tl.length&&!cur) return `<div style="background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--text2)">💶 Aucun prix enregistré · <a href="#" onclick="event.preventDefault();addPriceEntry()" style="color:#16a34a;font-weight:700">➕ Ajouter un prix</a></div>`;
-  const first=tl[0], last=cur||tl[tl.length-1];
+  const first=_priceRef(tl), last=cur||tl[tl.length-1];
   const pct=first&&first.prix>0?(last.prix-first.prix)/first.prix*100:0;
   const col=pct>0.05?'#dc2626':pct<-0.05?'#16a34a':'var(--text2)';
   const fd=d=>!d?'actuel':String(d).startsWith('1970')?'avant suivi':_fdFr(String(d).slice(0,10));
@@ -2748,7 +2751,7 @@ function buildPriceCardHTML(p){
       <span style="margin-left:auto;font-weight:800;color:${col}">${pct>0?'+':''}${pct.toFixed(1).replace('.',',')} %</span>
     </summary>
     <div style="padding:0 12px 10px">
-      <div style="font-size:11px;color:var(--text2);margin-bottom:6px">Évolution du prix actuel par rapport au 1er prix. Un prix mal encodé fausse ce calcul : modifiez-le ✏️ ou supprimez-le 🗑.</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:6px">Évolution par rapport au prix de la ${first.kind==='liv'?'1re livraison ('+_fdFr(String(first.date).slice(0,10))+')':'1er prix enregistré (aucune livraison avec prix)'}. Un prix mal encodé fausse ce calcul : modifiez-le ✏️ ou supprimez-le 🗑.</div>
       ${tl.map(r=>{const pc=first.prix>0?(r.prix-first.prix)/first.prix*100:0;
         const src=r.kind==='liv'?`🚚 livraison · ${r2(r.h.qty)} ${esc(p.unit||'')}`:r.kind==='cur'?'prix actuel (sans historique)':'prix enregistré';
         const acts=r.kind==='hist'?`<button onclick="editPriceEntry(${r.i})" style="border:none;background:#eef2ff;border-radius:8px;padding:5px 8px;cursor:pointer">✏️</button><button onclick="deletePriceEntry(${r.i})" style="border:none;background:#fee2e2;border-radius:8px;padding:5px 8px;cursor:pointer">🗑</button>`
@@ -2756,7 +2759,7 @@ function buildPriceCardHTML(p){
         return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--gray2);font-size:13px">
           <div style="width:74px;color:var(--text2);font-size:12px">${fd(r.date)}</div>
           <div style="flex:1;min-width:0"><b>${fmtMoney(r.prix,r.devise)}</b> <span style="font-size:11px;color:var(--text2)">${src}</span></div>
-          <div style="width:58px;text-align:right;font-size:12px;font-weight:700;color:${pc>0.05?'#dc2626':pc<-0.05?'#16a34a':'var(--text2)'}">${r===first?'1er':(pc>0?'+':'')+pc.toFixed(1).replace('.',',')+'%'}</div>
+          <div style="width:58px;text-align:right;font-size:12px;font-weight:700;color:${pc>0.05?'#dc2626':pc<-0.05?'#16a34a':'var(--text2)'}">${r===first?'réf.':(pc>0?'+':'')+pc.toFixed(1).replace('.',',')+'%'}</div>
           <div style="display:flex;gap:4px">${acts}</div></div>`;}).join('')}
       <button onclick="addPriceEntry()" style="margin-top:8px;width:100%;padding:8px;border-radius:10px;border:1.5px dashed #16a34a;background:#f0fdf4;color:#16a34a;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">➕ Ajouter un prix daté</button>
     </div>
@@ -5734,8 +5737,8 @@ function exportAnnualXLSX(year){
   sheets.push(...zoneSheets);
   // Évolution des prix : prix moyen de l'année et dernier prix par rapport au 1er prix enregistré
   {
-    const rows=top('Évolution des prix','prix moyen de l\'année et dernier prix comparés au 1er prix enregistré');
-    rows.push(H(['Zone','Produit','Unité','1er prix (€)','Date du 1er prix','Prix moyen '+year+' (€)','Base de la moyenne','Dernier prix (€)','Évolution moyenne / 1er','Évolution dernier / 1er']));
+    const rows=top('Évolution des prix','prix moyen de l\'année et dernier prix comparés au prix de la 1re livraison');
+    rows.push(H(['Zone','Produit','Unité','Prix de référence (€)','Référence','Prix moyen '+year+' (€)','Base de la moyenne','Dernier prix (€)','Évolution moyenne / réf.','Évolution dernier / réf.']));
     let n=0, sumA=0, nA=0, sumL=0, nL=0, noPrice=0;
     zones.forEach(([k,z])=>[...z.products].sort((a,b)=>a.name.localeCompare(b.name,'fr')).forEach(p=>{
       const ev=[];
@@ -5745,7 +5748,8 @@ function exportAnnualXLSX(year){
       if(!ev.length&&cur&&cur.devise==='EUR') ev.push({date:null,prix:cur.prix});
       if(!ev.length){noPrice++;return;}
       ev.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
-      const first=ev[0];
+      const firstLiv=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
+      const first=firstLiv?{date:firstLiv.date,prix:firstLiv.prix}:ev[0];
       const livs=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR'&&String(h.date).slice(0,4)===Y);
       let avg,base;
       const qn=livs.reduce((t,h)=>t+h.qty,0);
@@ -5754,14 +5758,14 @@ function exportAnnualXLSX(year){
       const last=cur&&cur.devise==='EUR'?cur.prix:ev[ev.length-1].prix;
       const eA=avg!==''&&first.prix>0?(avg-first.prix)/first.prix:'', eL=first.prix>0?(last-first.prix)/first.prix:'';
       if(eA!==''){sumA+=eA;nA++;} if(eL!==''){sumL+=eL;nL++;}
-      const firstDate=first.date&&!String(first.date).startsWith('1970')?{v:D(String(first.date).slice(0,10)),s:'date'}:{v:'avant suivi des prix',s:'txt'};
+      const firstDate=firstLiv?{v:'1re livraison '+_fdFr(String(firstLiv.date).slice(0,10)),s:'txt'}:(first.date&&!String(first.date).startsWith('1970')?{v:'1er prix '+_fdFr(String(first.date).slice(0,10)),s:'txt'}:{v:'1er prix (avant suivi)',s:'txt'});
       rows.push([z.name,p.name,p.unit||'',{v:R(first.prix),s:'dec'},firstDate,{v:avg===''?'':R(avg),s:'dec'},base,{v:R(last),s:'dec'},{v:eA===''?'':Math.round(eA*10000)/10000,s:'pct'},{v:eL===''?'':Math.round(eL*10000)/10000,s:'pct'}]);
       n++;
     }));
     if(!n) rows.push(['Aucun prix enregistré']);
     else {
       rows.push([{v:'MOYENNE',s:'total'},{v:`${n} produits`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{v:nA?Math.round(sumA/nA*10000)/10000:'',s:'totalPct'},{v:nL?Math.round(sumL/nL*10000)/10000:'',s:'totalPct'}]);
-      rows.push([{v:'1er prix : le plus ancien prix connu (historique des prix ou livraison). Prix moyen : moyenne des prix payés sur les livraisons de l\'année pondérée par les quantités, sinon moyenne des prix en vigueur à chaque fin de mois.'+(noPrice?` ${noPrice} produit(s) sans prix non listé(s).`:''),s:'sub'}]);
+      rows.push([{v:'Prix de référence : prix de la 1re livraison avec prix (à défaut, 1er prix enregistré). Prix moyen : moyenne des prix payés sur les livraisons de l\'année pondérée par les quantités, sinon moyenne des prix en vigueur à chaque fin de mois.'+(noPrice?` ${noPrice} produit(s) sans prix non listé(s).`:''),s:'sub'}]);
     }
     sheets.push({name:'Évolution des prix',rows,cols:[14,28,9,11,15,15,24,13,16,16],freeze:4,filter:n?{row:4,cols:10}:null});
   }
