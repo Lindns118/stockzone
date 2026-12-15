@@ -5890,7 +5890,9 @@ function drawDonut(id,data) {
 }
 
 // ===== LIVRAISONS (vue de toutes les livraisons) =====
-let _livF={zone:'all',prod:'',year:String(new Date().getFullYear())};
+let _livF={zone:'all',prod:'',year:String(new Date().getFullYear()),noPrice:false};
+// Prix enregistré pour une livraison : prix en vigueur à sa date, sinon dernier prix connu
+function _recordedPrice(p,h){ return priceAtDate(p,h.date)||lastKnownPrice(p); }
 function _allLivraisons(zoneFilter){
   const out=[];
   Object.entries(S.zones).forEach(([k,z])=>{
@@ -5920,20 +5922,24 @@ function buildLivraisonsHTML(fixedZone){
 function _livFiltered(fixedZone){
   const z=fixedZone||(_livF.zone==='all'?null:_livF.zone);
   const q=pfpNorm(_livF.prod);
-  return _allLivraisons(z).filter(x=>(_livF.year==='all'||String(x.h.date).slice(0,4)===_livF.year)&&(!q||pfpNorm(x.p.name).includes(q)));
+  return _allLivraisons(z).filter(x=>(_livF.year==='all'||String(x.h.date).slice(0,4)===_livF.year)&&(!q||pfpNorm(x.p.name).includes(q))&&(!_livF.noPrice||!(x.h.prix>0)));
 }
 function _livListHTML(fixedZone){
   const list=_livFiltered(fixedZone);
-  if(!list.length) return '<div class="empty-state" style="padding:30px 0"><div class="ei">🚚</div><h3>Aucune livraison</h3><p>Aucune livraison pour ces filtres.</p></div>';
+  const noPriceBtn=_livF.noPrice?`<button onclick="_livF.noPrice=false;_livRenderList()" style="width:100%;margin-bottom:8px;padding:8px;border-radius:10px;border:1.5px solid #facc15;background:#fef9c3;color:#a16207;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Filtre « sans prix » actif — ✕ afficher toutes les livraisons</button>`:'';
+  if(!list.length) return noPriceBtn+'<div class="empty-state" style="padding:30px 0"><div class="ei">🚚</div><h3>Aucune livraison</h3><p>Aucune livraison pour ces filtres.</p></div>';
   const miss=list.filter(x=>!(x.h.prix>0)).length;
+  const fillable=list.filter(x=>!(x.h.prix>0)&&_recordedPrice(x.p,x.h));
   const byDev={}; list.forEach(({h})=>{if(h.prix>0)byDev[h.devise||'EUR']=(byDev[h.devise||'EUR']||0)+h.prix*h.qty;});
   const qByUnit={}; list.forEach(({p,h})=>{const u=p.unit||'';qByUnit[u]=(qByUnit[u]||0)+h.qty;});
   const oneProd=new Set(list.map(x=>x.p.id)).size===1;
   return `<div style="display:flex;gap:8px;margin-bottom:10px">
       <div style="flex:1;background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px;text-align:center"><div style="font-size:18px;font-weight:800">${list.length}</div><div style="font-size:11px;color:var(--text2)">livraisons${oneProd?' · '+Object.entries(qByUnit).map(([u,q])=>r2(q)+' '+esc(u)).join(' + '):''}</div></div>
       <div style="flex:1;background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px;text-align:center"><div style="font-size:18px;font-weight:800">${Object.entries(byDev).map(([d,v])=>fmtMoney(v,d)).join(' + ')||'—'}</div><div style="font-size:11px;color:var(--text2)">montant (avec prix)</div></div>
-      <div style="flex:1;background:${miss?'#fef9c3':'#fff'};border-radius:12px;box-shadow:var(--shadow);padding:10px;text-align:center"><div style="font-size:18px;font-weight:800;color:${miss?'#a16207':'#16a34a'}">${miss}</div><div style="font-size:11px;color:var(--text2)">sans prix</div></div>
+      <div onclick="_livF.noPrice=!_livF.noPrice;_livRenderList()" style="cursor:pointer;flex:1;background:${miss||_livF.noPrice?'#fef9c3':'#fff'};border:2px solid ${_livF.noPrice?'#a16207':'transparent'};border-radius:12px;box-shadow:var(--shadow);padding:10px;text-align:center"><div style="font-size:18px;font-weight:800;color:${miss?'#a16207':'#16a34a'}">${miss}</div><div style="font-size:11px;color:var(--text2)">sans prix ${_livF.noPrice?'✓ filtré':'· toucher pour filtrer'}</div></div>
     </div>
+    ${noPriceBtn}
+    ${_livF.noPrice&&fillable.length?`<button onclick="fillRecordedPrices()" style="width:100%;margin-bottom:10px;padding:10px;border-radius:10px;border:none;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">💶 Mettre le prix enregistré sur ${fillable.length} livraison(s)</button>`:''}
     ${list.map(({zk,z,p,h})=>{
       const noPrice=!(h.prix>0);
       const sz=h.sizes?Object.entries(h.sizes).map(([a,b])=>`${esc(a)}:${b}`).join(' · '):'';
@@ -5943,11 +5949,21 @@ function _livListHTML(fixedZone){
             <div style="font-weight:700;font-size:15px">${esc(p.name)}</div>
             <div style="font-size:12px;color:var(--text2)">${_fdFr(String(h.date).slice(0,10))}${!_livViewZone()&&_livF.zone==='all'?' · '+esc((z.icon||'')+' '+z.name):''}${h.fournisseur?' · '+esc(h.fournisseur):''}${h.cmdId?' · ⏳ commande':''}${h.noStock?' · <b>non ajoutée au stock</b>':''}${h.absorbedFrom?` · ${r2(h.absorbedFrom.reduce((t,a)=>t+a.qty,0))} don(s) repris`:''}</div>
             ${sz?`<div style="font-size:12px;color:var(--text2)">${sz}</div>`:''}
-            <div style="font-size:12px;margin-top:3px;font-weight:600;color:${noPrice?'#a16207':'var(--text)'}">${noPrice?'⚠ Prix manquant — touchez pour compléter':`${fmtMoney(h.prix,h.devise)}/u = <b>${fmtMoney(h.prix*h.qty,h.devise)}</b>`}</div>
+            <div style="font-size:12px;margin-top:3px;font-weight:600;color:${noPrice?'#a16207':'var(--text)'}">${noPrice?'⚠ Prix manquant — touchez pour compléter'+(_recordedPrice(p,h)?` <span style="font-weight:400">(prix enregistré : ${fmtMoney(_recordedPrice(p,h).prix,_recordedPrice(p,h).devise)}/u)</span>`:''):`${fmtMoney(h.prix,h.devise)}/u = <b>${fmtMoney(h.prix*h.qty,h.devise)}</b>`}</div>
           </div>
           <div style="text-align:right;flex-shrink:0"><div style="font-size:20px;font-weight:800;color:#16a34a">+${r2(h.qty)}</div><div style="font-size:11px;color:var(--text2)">${esc(p.unit||'')}</div><div style="font-size:16px;margin-top:2px">✏️</div></div>
         </div>
       </div>`;}).join('')}`;
+}
+async function fillRecordedPrices(){
+  const list=_livFiltered(document.getElementById('liv-list')?.dataset.zone||null).filter(x=>!(x.h.prix>0)&&_recordedPrice(x.p,x.h));
+  if(!list.length) return;
+  const tot={}; list.forEach(({p,h})=>{const u=_recordedPrice(p,h);tot[u.devise]=(tot[u.devise]||0)+u.prix*h.qty;});
+  const ok=await confirm2('Mettre le prix enregistré ?',`${list.length} livraison(s) recevront le prix unitaire en vigueur à leur date (total ${Object.entries(tot).map(([d,v])=>fmtMoney(v,d)).join(' + ')}). Le stock ne change pas.`,'Appliquer');
+  if(!ok) return;
+  list.forEach(({p,h})=>{const u=_recordedPrice(p,h);h.prix=u.prix;h.devise=u.devise||'EUR';});
+  save(); _livRefresh();
+  toast(`✅ Prix appliqué à ${list.length} livraison(s)`,'success');
 }
 function _livRenderList(){ const el=document.getElementById('liv-list'); if(el) el.innerHTML=_livListHTML(el.dataset.zone||null); }
 function _livRefresh(){
@@ -5979,7 +5995,8 @@ function openEditLiv(zk,pid,hid){
     :`<label class="fl">Quantité (${esc(p.unit||'')})</label><input type="number" id="el-qty" class="fi" min="0" step="any" value="${h.qty}" style="margin-bottom:10px">`}
     <label class="fl">Prix total de la livraison ${!(h.prix>0)&&lk?`<span style="font-weight:400;text-transform:none;color:#a16207">(prix unitaire en vigueur : ${fmtMoney(lk.prix,lk.devise)})</span>`:''}</label>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px"><input type="number" id="el-prix" class="fi" min="0" step="0.01" inputmode="decimal" value="${h.prix>0?+(h.prix*h.qty).toFixed(2):''}" placeholder="0,00" style="${!(h.prix>0)?'background:#fef9c3;border-color:#facc15':''}"><span>${DEVISE_SYM[(lk&&lk.devise)||'EUR']||'€'} (total)</span></div>
-    <div id="el-unit" style="font-size:12px;color:var(--text2);margin-bottom:10px"></div>
+    <div id="el-unit" style="font-size:12px;color:var(--text2);margin-bottom:6px"></div>
+    ${!(h.prix>0)&&lk?`<button type="button" id="el-use" style="width:100%;margin-bottom:10px;padding:8px;border-radius:10px;border:1.5px solid #16a34a;background:#f0fdf4;color:#16a34a;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">💶 Utiliser le prix enregistré : ${fmtMoney(lk.prix,lk.devise)}/u</button>`:''}
     <label class="fl">Fournisseur</label><input id="el-four" class="fi" maxlength="100" value="${esc(h.fournisseur||'')}" style="margin-bottom:10px" autocomplete="off">
     <label class="fl">Stock</label>
     <select id="el-stock" class="fi" style="margin-bottom:14px">
@@ -5996,6 +6013,7 @@ function openEditLiv(zk,pid,hid){
   const sum=()=>{const e=box.querySelector('#el-sum');if(e)e.textContent='— total '+curQty();unitLine();};
   box.querySelectorAll('.el-sz').forEach(i=>i.oninput=sum); sum();
   box.querySelector('#el-prix').oninput=unitLine; const _q=box.querySelector('#el-qty'); if(_q) _q.oninput=unitLine;
+  const _use=box.querySelector('#el-use'); if(_use) _use.onclick=()=>{ const q=curQty(); if(q>0){ box.querySelector('#el-prix').value=Math.round(lk.prix*q*100)/100; unitLine(); } };
   box.querySelector('#el-cancel').onclick=()=>box.remove();
   box.onclick=e=>{if(e.target===box)box.remove();};
   box.querySelector('#el-ok').onclick=()=>{

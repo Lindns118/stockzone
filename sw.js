@@ -1,4 +1,4 @@
-const CACHE = 'stockzone-v45';
+const CACHE = 'stockzone-v46';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
