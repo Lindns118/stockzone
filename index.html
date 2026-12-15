@@ -6021,6 +6021,7 @@ function openEditLiv(zk,pid,hid){
   box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:16px';
   const sized=!!(p.sized&&h.sizes);
   const lk=h.prix>0?{prix:h.prix,devise:h.devise||'EUR'}:(priceAtDate(p,h.date)||lastKnownPrice(p));
+  const curMode=h.noStock?'none':h.stockMode==='absorb'?'absorb':'add';
   box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto">
     <div style="font-size:17px;font-weight:800">✏️ Modifier la livraison</div>
     <div style="font-size:13px;color:var(--text2);margin:2px 0 12px">${esc(p.name)} · ${esc((z.icon||'')+' '+z.name)}</div>
@@ -6034,11 +6035,13 @@ function openEditLiv(zk,pid,hid){
     ${!(h.prix>0)&&lk?`<button type="button" id="el-use" style="width:100%;margin-bottom:10px;padding:8px;border-radius:10px;border:1.5px solid #16a34a;background:#f0fdf4;color:#16a34a;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">💶 Utiliser le prix enregistré : ${fmtMoney(lk.prix,lk.devise)}/u</button>`:''}
     <label class="fl">Fournisseur</label><input id="el-four" class="fi" maxlength="100" value="${esc(h.fournisseur||'')}" style="margin-bottom:10px" autocomplete="off">
     <label class="fl">Stock</label>
-    <select id="el-stock" class="fi" style="margin-bottom:14px">
-      <option value="add"${!h.noStock&&h.stockMode!=='absorb'?' selected':''}>Ajouter au stock</option>
-      <option value="absorb"${h.stockMode==='absorb'?' selected':''}>Ajouter moins les dons faits depuis</option>
-      <option value="none"${h.noStock?' selected':''}>Ne pas ajouter au stock</option>
+    <select id="el-stock" class="fi" style="margin-bottom:4px">
+      <option value="keep" selected>Inchangé — ${h.noStock?'non ajoutée au stock':h.stockMode==='absorb'?'ajoutée moins les dons faits depuis':'ajoutée au stock'}</option>
+      <option value="add">Changer : ajouter au stock</option>
+      <option value="absorb">Changer : ajouter moins les dons faits depuis</option>
+      <option value="none">Changer : ne pas ajouter au stock</option>
     </select>
+    <div style="font-size:11px;color:var(--text2);margin-bottom:14px">« Inchangé » : modifier le prix, la date ou le fournisseur ne rajoute rien au stock.</div>
     <button id="el-ok" class="btn-primary btn-green">💾 Enregistrer</button>
     <button id="el-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
   </div>`;
@@ -6066,7 +6069,7 @@ function openEditLiv(zk,pid,hid){
     const oldDay=String(h.date).slice(0,10);
     h.date=d===oldDay?h.date:(d===today()?nowIso():d);
     h.qty=qty; if(sizes) h.sizes=sizes;
-    const mode=box.querySelector('#el-stock').value;
+    const _m=box.querySelector('#el-stock').value; const mode=_m==='keep'?curMode:_m;
     delete h.noStock; delete h.stockMode;
     if(mode==='none') h.noStock=true;
     if(mode==='absorb'){ h.stockMode='absorb'; if(after(h.date)) absorbHorsStock(p,h); }
