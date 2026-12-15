@@ -5166,7 +5166,7 @@ function _zipStore(files){
 // sheets: [{name, cols:[largeurs], rows:[[cellule…]], freeze:n°ligne, filter:{row,cols}}]
 // cellule : valeur simple ou {v, s:'title'|'sub'|'head'|'int'|'dec'|'dec1'|'date'|'total'|'totalInt'|'totalDec'|'warn'|'section'}
 function buildXlsx(sheets){
-  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14};
+  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16};
   const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
   const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
   const sheetXml=sh=>{
@@ -5196,11 +5196,11 @@ function buildXlsx(sheets){
     return x;
   };
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-   +'<numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.0"/></numFmts>'
+   +'<numFmts count="4"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.0"/><numFmt numFmtId="167" formatCode="+0.0%;-0.0%;0.0%"/></numFmts>'
    +'<fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF1A1F6E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FFB45309"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font></fonts>'
    +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill></fills>'
    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders>'
-   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="15">'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="17">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
@@ -5216,6 +5216,8 @@ function buildXlsx(sheets){
    +'<xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
    +'<xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
+   +'<xf numFmtId="167" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+   +'<xf numFmtId="167" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
@@ -5625,6 +5627,39 @@ function exportAnnualXLSX(year){
     sheets.push({name:'Résumé',rows,cols:[26,11,11,14,22,26],freeze:4});
   }
   sheets.push(...zoneSheets);
+  // Évolution des prix : prix moyen de l'année et dernier prix par rapport au 1er prix enregistré
+  {
+    const rows=top('Évolution des prix','prix moyen de l\'année et dernier prix comparés au 1er prix enregistré');
+    rows.push(H(['Zone','Produit','Unité','1er prix (€)','Date du 1er prix','Prix moyen '+year+' (€)','Base de la moyenne','Dernier prix (€)','Évolution moyenne / 1er','Évolution dernier / 1er']));
+    let n=0, sumA=0, nA=0, sumL=0, nL=0, noPrice=0;
+    zones.forEach(([k,z])=>[...z.products].sort((a,b)=>a.name.localeCompare(b.name,'fr')).forEach(p=>{
+      const ev=[];
+      (p.prixHist||[]).forEach(x=>{const v=parseFloat(x.prix);if(v>0&&(x.devise||'EUR')==='EUR')ev.push({date:x.date,prix:v});});
+      (p.history||[]).forEach(h=>{if(h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR')ev.push({date:h.date,prix:h.prix});});
+      const cur=getProductPrice(p);
+      if(!ev.length&&cur&&cur.devise==='EUR') ev.push({date:null,prix:cur.prix});
+      if(!ev.length){noPrice++;return;}
+      ev.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+      const first=ev[0];
+      const livs=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR'&&String(h.date).slice(0,4)===Y);
+      let avg,base;
+      const qn=livs.reduce((t,h)=>t+h.qty,0);
+      if(livs.length&&qn>0){avg=livs.reduce((t,h)=>t+h.prix*h.qty,0)/qn;base=`${livs.length} livraison(s)`;}
+      else{const pts=[];for(let mo=1;mo<=12;mo++){const u=priceAtDate(p,endOfMonth(mo));if(u&&u.devise==='EUR')pts.push(u.prix);}avg=pts.length?pts.reduce((a,v)=>a+v,0)/pts.length:'';base=pts.length?'prix en vigueur (fins de mois)':'';}
+      const last=cur&&cur.devise==='EUR'?cur.prix:ev[ev.length-1].prix;
+      const eA=avg!==''&&first.prix>0?(avg-first.prix)/first.prix:'', eL=first.prix>0?(last-first.prix)/first.prix:'';
+      if(eA!==''){sumA+=eA;nA++;} if(eL!==''){sumL+=eL;nL++;}
+      const firstDate=first.date&&!String(first.date).startsWith('1970')?{v:D(String(first.date).slice(0,10)),s:'date'}:{v:'avant suivi des prix',s:'txt'};
+      rows.push([z.name,p.name,p.unit||'',{v:R(first.prix),s:'dec'},firstDate,{v:avg===''?'':R(avg),s:'dec'},base,{v:R(last),s:'dec'},{v:eA===''?'':Math.round(eA*10000)/10000,s:'pct'},{v:eL===''?'':Math.round(eL*10000)/10000,s:'pct'}]);
+      n++;
+    }));
+    if(!n) rows.push(['Aucun prix enregistré']);
+    else {
+      rows.push([{v:'MOYENNE',s:'total'},{v:`${n} produits`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{v:nA?Math.round(sumA/nA*10000)/10000:'',s:'totalPct'},{v:nL?Math.round(sumL/nL*10000)/10000:'',s:'totalPct'}]);
+      rows.push([{v:'1er prix : le plus ancien prix connu (historique des prix ou livraison). Prix moyen : moyenne des prix payés sur les livraisons de l\'année pondérée par les quantités, sinon moyenne des prix en vigueur à chaque fin de mois.'+(noPrice?` ${noPrice} produit(s) sans prix non listé(s).`:''),s:'sub'}]);
+    }
+    sheets.push({name:'Évolution des prix',rows,cols:[14,28,9,11,15,15,24,13,16,16],freeze:4,filter:n?{row:4,cols:10}:null});
+  }
   // Vêtements distribués par taille
   {
     const prods=S.zones.vetements?.products||[];
