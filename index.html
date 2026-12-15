@@ -2642,15 +2642,7 @@ function openDetail(id) {
   document.getElementById('pd-cat').textContent = found.p.category;
   document.getElementById('pd-qty').textContent = found.p.qty;
   document.getElementById('pd-unit').textContent = found.p.unit;
-  const convEl = document.getElementById('pd-conv');
-  if(convEl) {
-    const lines = [];
-    if(found.p.packQty) lines.push(`= ${Math.round(found.p.qty * found.p.packQty).toLocaleString('fr')} ${found.p.packUnit||'unités'}`);
-    if(found.p.paletteQty) lines.push(`/ ${r2(found.p.qty / found.p.paletteQty)} palettes`);
-    const _pr=getProductPrice(found.p);
-    if(_pr) lines.push(`💶 ${fmtMoney(found.p.qty*_pr.prix,_pr.devise)}`);
-    convEl.textContent = lines.join(' · ');
-  }
+  updatePdConv(found.p);
   // Reset tabs to hist
   document.querySelectorAll('.tab-btn').forEach((b,i)=>b.classList.toggle('ta',i===0));
   ['tc-hist','tc-quick','tc-conso','tc-cmd','tc-params','tc-fournisseur'].forEach((tid,i)=>{const el=document.getElementById(tid);if(el)el.classList.toggle('hidden',i!==0);});
@@ -2718,12 +2710,112 @@ function openDetailFournisseur(id) {
   showTab('fournisseur', btn);
 }
 
+function updatePdConv(p){
+  const convEl=document.getElementById('pd-conv'); if(!convEl||!p) return;
+  const lines=[];
+  if(p.packQty) lines.push(`= ${Math.round(p.qty * p.packQty).toLocaleString('fr')} ${p.packUnit||'unités'}`);
+  if(p.paletteQty) lines.push(`/ ${r2(p.qty / p.paletteQty)} palettes`);
+  const pr=getProductPrice(p);
+  if(pr) lines.push(`💶 ${fmtMoney(p.qty*pr.prix,pr.devise)}`);
+  convEl.textContent=lines.join(' · ');
+}
+// ===== ÉVOLUTION DES PRIX (fiche produit) =====
+let _priceCardOpen=false;
+function _priceTimeline(p){
+  const rows=[];
+  (p.prixHist||[]).forEach((x,i)=>{ if(x&&x.prix>0) rows.push({kind:'hist',i,date:x.date,prix:x.prix,devise:x.devise||'EUR'}); });
+  (p.history||[]).forEach(h=>{ if(h.type==='livraison'&&h.prix>0){
+    // même jour et même prix qu'une ligne d'historique : une seule ligne (livraison + historique)
+    const j=rows.findIndex(r=>r.kind==='hist'&&String(r.date).slice(0,10)===String(h.date).slice(0,10)&&Math.abs(r.prix-h.prix)<1e-9);
+    const hi=j>=0?rows[j].i:null; if(j>=0) rows.splice(j,1);
+    rows.push({kind:'liv',h,hi,date:h.date,prix:h.prix,devise:h.devise||'EUR'});
+  } });
+  const cur=getProductPrice(p);
+  if(!(p.prixHist||[]).length&&cur) rows.push({kind:'cur',date:null,prix:cur.prix,devise:cur.devise});
+  return rows.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+}
+function buildPriceCardHTML(p){
+  const tl=_priceTimeline(p), cur=getProductPrice(p);
+  if(!tl.length&&!cur) return `<div style="background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--text2)">💶 Aucun prix enregistré · <a href="#" onclick="event.preventDefault();addPriceEntry()" style="color:#16a34a;font-weight:700">➕ Ajouter un prix</a></div>`;
+  const first=tl[0], last=cur||tl[tl.length-1];
+  const pct=first&&first.prix>0?(last.prix-first.prix)/first.prix*100:0;
+  const col=pct>0.05?'#dc2626':pct<-0.05?'#16a34a':'var(--text2)';
+  const fd=d=>!d?'actuel':String(d).startsWith('1970')?'avant suivi':_fdFr(String(d).slice(0,10));
+  return `<details ${_priceCardOpen?'open':''} ontoggle="_priceCardOpen=this.open" style="background:#fff;border-radius:12px;box-shadow:var(--shadow);margin-bottom:10px">
+    <summary style="list-style:none;cursor:pointer;padding:10px 12px;display:flex;align-items:center;gap:8px;font-size:13px">
+      <span style="font-weight:700">💶 Évolution des prix</span>
+      <span style="color:var(--text2)">${fmtMoney(first.prix,first.devise)} → <b style="color:var(--text)">${fmtMoney(last.prix,last.devise)}</b></span>
+      <span style="margin-left:auto;font-weight:800;color:${col}">${pct>0?'+':''}${pct.toFixed(1).replace('.',',')} %</span>
+    </summary>
+    <div style="padding:0 12px 10px">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:6px">Évolution du prix actuel par rapport au 1er prix. Un prix mal encodé fausse ce calcul : modifiez-le ✏️ ou supprimez-le 🗑.</div>
+      ${tl.map(r=>{const pc=first.prix>0?(r.prix-first.prix)/first.prix*100:0;
+        const src=r.kind==='liv'?`🚚 livraison · ${r2(r.h.qty)} ${esc(p.unit||'')}`:r.kind==='cur'?'prix actuel (sans historique)':'prix enregistré';
+        const acts=r.kind==='hist'?`<button onclick="editPriceEntry(${r.i})" style="border:none;background:#eef2ff;border-radius:8px;padding:5px 8px;cursor:pointer">✏️</button><button onclick="deletePriceEntry(${r.i})" style="border:none;background:#fee2e2;border-radius:8px;padding:5px 8px;cursor:pointer">🗑</button>`
+          :r.kind==='liv'?`<button onclick="openEditLiv('${findProduct(p.id).zk}','${p.id}','${r.h.id}')" style="border:none;background:#eef2ff;border-radius:8px;padding:5px 8px;cursor:pointer" title="Modifier la livraison">✏️</button>${r.hi!=null?`<button onclick="deletePriceEntry(${r.hi})" style="border:none;background:#fee2e2;border-radius:8px;padding:5px 8px;cursor:pointer" title="Retirer de l'historique des prix">🗑</button>`:''}`:'';
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--gray2);font-size:13px">
+          <div style="width:74px;color:var(--text2);font-size:12px">${fd(r.date)}</div>
+          <div style="flex:1;min-width:0"><b>${fmtMoney(r.prix,r.devise)}</b> <span style="font-size:11px;color:var(--text2)">${src}</span></div>
+          <div style="width:58px;text-align:right;font-size:12px;font-weight:700;color:${pc>0.05?'#dc2626':pc<-0.05?'#16a34a':'var(--text2)'}">${r===first?'1er':(pc>0?'+':'')+pc.toFixed(1).replace('.',',')+'%'}</div>
+          <div style="display:flex;gap:4px">${acts}</div></div>`;}).join('')}
+      <button onclick="addPriceEntry()" style="margin-top:8px;width:100%;padding:8px;border-radius:10px;border:1.5px dashed #16a34a;background:#f0fdf4;color:#16a34a;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">➕ Ajouter un prix daté</button>
+    </div>
+  </details>`;
+}
+// Le prix actuel suit la ligne la plus récente de l'historique des prix
+function _syncCurrentFromHist(p){
+  const h=(p.prixHist||[]).filter(x=>x.prix>0).sort((a,b)=>new Date(a.date)-new Date(b.date));
+  if(!h.length) return;
+  const last=h[h.length-1];
+  if(!p.suppliers){p.suppliers=p.supplier?[p.supplier]:[];delete p.supplier;}
+  let i=_priceIdx(p); if(i<0) i=0;
+  while(p.suppliers.length<=i) p.suppliers.push({});
+  p.suppliers[i].prix=last.prix; p.suppliers[i].devise=last.devise||'EUR';
+}
+function _priceEntryBox(title,date,prix,onSave){
+  const box=document.createElement('div');
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:16px';
+  box.innerHTML=`<div style="background:#fff;border-radius:18px;padding:20px;width:100%;max-width:400px">
+    <div style="font-size:17px;font-weight:800;margin-bottom:12px">${title}</div>
+    <label class="fl">Date</label><input type="date" id="pe-date" class="fi" value="${date&&!String(date).startsWith('1970')?String(date).slice(0,10):''}" style="margin-bottom:4px">
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Vide = « avant suivi des prix » (s'applique à toute la période précédente)</div>
+    <label class="fl">Prix unitaire</label><input type="number" id="pe-prix" class="fi" min="0" step="0.01" inputmode="decimal" value="${prix||''}" style="margin-bottom:14px">
+    <button id="pe-ok" class="btn-primary btn-green">💾 Enregistrer</button>
+    <button id="pe-x" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button></div>`;
+  document.body.appendChild(box);
+  box.querySelector('#pe-x').onclick=()=>box.remove(); box.onclick=e=>{if(e.target===box)box.remove();};
+  box.querySelector('#pe-ok').onclick=()=>{const pr=parseFloat(box.querySelector('#pe-prix').value);if(!(pr>0)){toast('⚠ Prix invalide','error');return;}
+    const d=box.querySelector('#pe-date').value; onSave(d?d+'T12:00:00.000Z':'1970-01-01',pr); box.remove();};
+}
+function _afterPriceChange(){ save(); renderHistory(); psLoadPrix(); updatePdConv(currentProduct); if(S.zones[currentZone]) renderProducts(); }
+function editPriceEntry(i){
+  const p=currentProduct, x=p&&p.prixHist&&p.prixHist[i]; if(!x) return;
+  _priceEntryBox('✏️ Modifier le prix',x.date,x.prix,(d,pr)=>{x.date=d;x.prix=pr;x.devise=x.devise||'EUR';_syncCurrentFromHist(p);_afterPriceChange();toast('✅ Prix modifié','success');});
+}
+async function deletePriceEntry(i){
+  const p=currentProduct, x=p&&p.prixHist&&p.prixHist[i]; if(!x) return;
+  const ok=await confirm2('Supprimer ce prix ?',`${fmtMoney(x.prix,x.devise)} (${String(x.date).startsWith('1970')?'avant suivi':_fdFr(String(x.date).slice(0,10))}) sera retiré de l'historique des prix. Les livraisons ne changent pas.`,'Supprimer');
+  if(!ok) return;
+  p.prixHist.splice(i,1); _syncCurrentFromHist(p); _afterPriceChange(); toast('🗑 Prix supprimé');
+}
+function addPriceEntry(){
+  const p=currentProduct; if(!p) return;
+  _priceEntryBox('➕ Ajouter un prix',today(),'',(d,pr)=>{
+    if(!Array.isArray(p.prixHist)) p.prixHist=[];
+    const cur=getProductPrice(p);
+    if(!p.prixHist.length&&cur) p.prixHist.push({date:'1970-01-01',prix:cur.prix,devise:cur.devise});
+    const day=d.slice(0,10), same=p.prixHist.find(x=>String(x.date).slice(0,10)===day);
+    if(same) same.prix=pr; else p.prixHist.push({date:d,prix:pr,devise:(cur&&cur.devise)||'EUR'});
+    _syncCurrentFromHist(p); _afterPriceChange(); toast('✅ Prix ajouté','success');
+  });
+}
 function renderHistory() {
   if (!currentProduct) return;
   const el = document.getElementById('tc-hist');
   const h = currentProduct.history||[];
   const addBtn = `<div style="margin-bottom:10px"><button onclick="openQuickLivraison()" style="background:#dcfce7;border:none;border-radius:10px;padding:9px 16px;font-size:13px;font-weight:600;color:#16a34a;cursor:pointer;display:flex;align-items:center;gap:6px">🚚 + Livraison</button></div>`;
-  if (!h.length) { el.innerHTML=addBtn+'<div class="empty-state" style="padding:28px 0"><div class="ei">📋</div><p>Aucun historique</p></div>'; return; }
+  const priceCard = buildPriceCardHTML(currentProduct);
+  if (!h.length) { el.innerHTML=addBtn+priceCard+'<div class="empty-state" style="padding:28px 0"><div class="ei">📋</div><p>Aucun historique</p></div>'; return; }
   el.innerHTML = [...h].map((h,i)=>({...h,_i:i})).sort((a,b)=>{const d=new Date(b.date)-new Date(a.date);return d!==0?d:b._i-a._i;}).map(item=>{
     const typeMap = {
       inventaire:       {icon:'📋', label:'Inventaire',        cls:'',      sign:''},
@@ -2761,7 +2853,7 @@ function renderHistory() {
       </div>
     </div>`;
   }).join('');
-  el.innerHTML = addBtn + el.innerHTML;
+  el.innerHTML = addBtn + priceCard + el.innerHTML;
 }
 
 function openQuickLivraison() {
@@ -3028,9 +3120,11 @@ function saveHistEdit() {
   if (notes) item.notes = notes; else delete item.notes;
   if (newSizes) { if (Object.keys(newSizes).length) item.sizes = newSizes; else delete item.sizes; }
   if (item.type==='livraison') {
+    const _oldPrix = item.prix||0;
     const total = Math.max(0, parseFloat(document.getElementById('eh-prix').value)||0);
     const np = (total>0 && newQty>0) ? total/newQty : 0;
     if (np>0) { item.prix = np; item.devise = item.devise || getProductPrice(product)?.devise || 'EUR'; } else { delete item.prix; delete item.devise; }
+    syncHistFromDelivery(product, item, _oldPrix);
   }
   if (item.type==='livraison' && item.stockMode==='absorb' && !item.noStock) {
     const li=(product.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop();
@@ -3381,7 +3475,18 @@ function trackPriceChange(p,before,date){
   if(before&&before.prix===now.prix&&before.devise===now.devise) return;
   if(!Array.isArray(p.prixHist)) p.prixHist=[];
   if(!p.prixHist.length&&before) p.prixHist.push({date:'1970-01-01',prix:before.prix,devise:before.devise});
-  p.prixHist.push({date:date||nowIso(),prix:now.prix,devise:now.devise});
+  const d=date||nowIso(), day=String(d).slice(0,10);
+  const same=p.prixHist.find(x=>String(x.date).slice(0,10)===day);
+  if(same){ same.prix=now.prix; same.devise=now.devise; }   // correction le même jour : on remplace
+  else p.prixHist.push({date:d,prix:now.prix,devise:now.devise});
+}
+// Prix d'une livraison corrigé : met à jour la ligne d'historique des prix créée par cette livraison
+function syncHistFromDelivery(p,h,oldPrix){
+  if(!Array.isArray(p.prixHist)||!(oldPrix>0)) return;
+  const day=String(h.date).slice(0,10);
+  const e=p.prixHist.find(x=>String(x.date).slice(0,10)===day&&Math.abs(x.prix-oldPrix)<1e-9);
+  if(!e) return;
+  if(h.prix>0){ e.prix=h.prix; e.devise=h.devise||e.devise; } else p.prixHist=p.prixHist.filter(x=>x!==e);
 }
 function priceAtDate(p,date){
   if(!p) return null;
@@ -6078,12 +6183,14 @@ function openEditLiv(zk,pid,hid){
     const four=box.querySelector('#el-four').value.trim().slice(0,100); if(four) h.fournisseur=four; else delete h.fournisseur;
     const totalPrix=Math.max(0,parseFloat(box.querySelector('#el-prix').value)||0);
     const prix=totalPrix>0?totalPrix/qty:0;
+    const _oldPrix=h.prix||0;
     if(prix>0){
       h.prix=prix; h.devise=h.devise||(lk&&lk.devise)||'EUR';
       // devient le prix actuel seulement si c'est la livraison la plus récente du produit
       const latest=p.history.filter(x=>x.type==='livraison').sort((a,b)=>new Date(b.date)-new Date(a.date))[0];
       if(latest===h||!getProductPrice(p)) setProductPrice(p,prix,h.devise,h.date);
     } else { delete h.prix; delete h.devise; }
+    syncHistFromDelivery(p,h,_oldPrix);
     recalcQty(p);
     save(); box.remove(); _livRefresh();
     toast('✅ Livraison modifiée','success');
