@@ -5280,7 +5280,7 @@ function buildXlsx(sheets){
   const sheetXml=sh=>{
     let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
     x+='<sheetViews><sheetView workbookViewId="0">'+(sh.freeze?`<pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze+1}" activePane="bottomLeft" state="frozen"/>`:'')+'</sheetView></sheetViews>';
-    if(sh.cols&&sh.cols.length) x+='<cols>'+sh.cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')+'</cols>';
+    if(sh.cols&&sh.cols.length) x+='<cols>'+sh.cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"${(sh.hiddenCols||[]).includes(i)?' hidden="1"':''}/>`).join('')+'</cols>';
     x+='<sheetData>';
     sh.rows.forEach((row,ri)=>{
       x+=`<row r="${ri+1}">`;
@@ -5300,7 +5300,10 @@ function buildXlsx(sheets){
     });
     x+='</sheetData>';
     if(sh.filter) x+=`<autoFilter ref="A${sh.filter.row}:${colL(sh.filter.cols-1)}${sh.filter.row}"/>`;
-    x+='<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
+    if(sh.validations&&sh.validations.length) x+=`<dataValidations count="${sh.validations.length}">`+sh.validations.map(v=>`<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${v.sqref}"><formula1>${esc(v.list)}</formula1></dataValidation>`).join('')+'</dataValidations>';
+    x+='<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="'+(sh.portrait?'portrait':'landscape')+'" fitToWidth="1" fitToHeight="0"/>';
+    if(sh.charts&&sh.charts.length) x+='<drawing r:id="rId1"/>';
+    x+='</worksheet>';
     return x;
   };
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -5330,11 +5333,31 @@ function buildXlsx(sheets){
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
     {name:'_rels/.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
-    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'},
+    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}"${sh.hidden?' state="hidden"':''} r:id="rId${i+1}"/>`).join('')+'</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'},
     {name:'xl/_rels/workbook.xml.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
     {name:'xl/styles.xml',data:styles},
     ...sheets.map((sh,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(sh)}))
   ];
+  // Graphiques natifs (un drawing par feuille qui en contient)
+  let dN=0,cN=0; const ctExtra=[];
+  sheets.forEach((sh,i)=>{
+    if(!(sh.charts&&sh.charts.length)) return;
+    dN++; const d=dN;
+    files.push({name:`xl/worksheets/_rels/sheet${i+1}.xml.rels`,data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${d}.xml"/></Relationships>`});
+    let anchors='',drels='';
+    sh.charts.forEach((ch,j)=>{
+      cN++; const c=cN;
+      anchors+=`<xdr:twoCellAnchor><xdr:from><xdr:col>${ch.from[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.from[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>${ch.to[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.to[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${j+2}" name="Graphique ${j+1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${j+1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`;
+      drels+=`<Relationship Id="rId${j+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${c}.xml"/>`;
+      const ser=ch.series.map((se,k)=>`<c:ser><c:idx val="${k}"/><c:order val="${k}"/><c:tx><c:v>${esc(se.name)}</c:v></c:tx><c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill></c:spPr></c:marker><c:cat><c:strRef><c:f>${esc(ch.cat)}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>${esc(se.ref)}</c:f></c:numRef></c:val><c:smooth val="0"/></c:ser>`).join('');
+      files.push({name:`xl/charts/chart${c}.xml`,data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="fr-FR" sz="1200" b="1"/><a:t>${esc(ch.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${ser}<c:marker val="1"/><c:axId val="5001"/><c:axId val="5002"/></c:lineChart><c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:crossAx val="5002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E5E7EB"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${esc(ch.yFmt||'General')}" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="0"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`});
+      ctExtra.push(`<Override PartName="/xl/charts/chart${c}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
+    });
+    files.push({name:`xl/drawings/drawing${d}.xml`,data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${anchors}</xdr:wsDr>`});
+    files.push({name:`xl/drawings/_rels/drawing${d}.xml.rels`,data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${drels}</Relationships>`});
+    ctExtra.push(`<Override PartName="/xl/drawings/drawing${d}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
+  });
+  if(ctExtra.length) files[0].data=files[0].data.replace('</Types>',ctExtra.join('')+'</Types>');
   return _zipStore(files);
 }
 function downloadBlob(blob,name){
@@ -5670,6 +5693,18 @@ function calcMonthlyUse(p, year){
   return {months:m, total:m.reduce((t,v)=>t+v,0), hasData:intervals>0||dons>0};
 }
 
+// Stock estimé à une date : dernier inventaire + mouvements jusqu'à cette date
+function stockAtDate(p,date){
+  const d=new Date(date), H=(p.history||[]).map((h,i)=>({h,i}));
+  const invs=H.filter(x=>(x.h.type==='inventaire'||x.h.type==='inventaire_base')&&x.h.date&&new Date(x.h.date)<=d).sort((a,b)=>(new Date(a.h.date)-new Date(b.h.date))||(a.i-b.i));
+  let q=0, ref=new Date(0);
+  if(invs.length){ const l=invs[invs.length-1].h; q=l.qty; ref=new Date(l.date); }
+  H.forEach(({h})=>{ const hd=new Date(h.date); if(!(hd>ref)||hd>d) return;
+    if(h.type==='livraison'){ if(!h.noStock) q+=h.qty; }
+    else if(['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)) q+=h.qty;
+    else if(h.type==='don'&&h.qty>0) q-=(h.qty-(h.horsStock||0)); });
+  return Math.max(0,q);
+}
 function exportAnnualXLSX(year){
   year=year||new Date().getFullYear();
   const Y=String(year), MN=['Jan','Fév','Mar','Avr','Mai','Jun','Jul','Aoû','Sep','Oct','Nov','Déc'];
@@ -5836,6 +5871,88 @@ function exportAnnualXLSX(year){
   };
   livSheet('Livraisons (toutes)','Livraisons de l\'année — toutes les zones',zones,true);
   zones.forEach(([k,z])=>livSheet(('Livraisons '+z.name).slice(0,31),`${z.icon||''} Livraisons de l'année — ${z.name}`.trim(),[[k,z]],false));
+  // ===== Analyse : choix d'un produit et d'une période, graphiques =====
+  {
+    const now=new Date(), curYM=now.getFullYear()*12+now.getMonth();
+    let minYM=Infinity;
+    zones.forEach(([k,z])=>z.products.forEach(p=>(p.history||[]).forEach(h=>{const m=String(h.date||'').match(/^(\d{4})-(\d{2})/);if(m&&+m[1]>2000){const v=+m[1]*12+(+m[2]-1);if(v<minYM)minYM=v;}})));
+    if(minYM===Infinity) minYM=year*12;
+    minYM=Math.max(minYM,curYM-59);
+    const lastYM=Math.max(curYM,year*12+11);
+    const months=[]; for(let v=minYM;v<=lastYM;v++) months.push({y:Math.floor(v/12),m:v%12+1,key:`${Math.floor(v/12)}-${String(v%12+1).padStart(2,'0')}`});
+    const names={}; const prods=[];
+    zones.forEach(([k,z])=>z.products.forEach(p=>{ if(!(p.history||[]).length) return; prods.push({p,z}); names[p.name]=(names[p.name]||0)+1; }));
+    const keyOf=({p,z})=>names[p.name]>1?`${p.name} (${z.name})`:p.name;
+    prods.sort((a,b)=>keyOf(a).localeCompare(keyOf(b),'fr'));
+    // Données mensuelles
+    const dRows=[[{v:'Produit',s:'head'},{v:'Mois',s:'head'},{v:'Utilisé',s:'head'},{v:'Commandes (livré)',s:'head'},{v:'Stock fin de mois',s:'head'},{v:'Prix (€)',s:'head'}]];
+    const refs=[]; let best=null,bestUse=-1;
+    prods.forEach(o=>{
+      const p=o.p, key=keyOf(o), useBy={};
+      for(let y=months[0].y;y<=months[months.length-1].y;y++) useBy[y]=calcMonthlyUse(p,y).months;
+      let tot=0;
+      months.forEach(({y,m,key:mk})=>{
+        const end=new Date(Date.UTC(y,m,0,23,59,59));
+        const use=useBy[y][m]||0;
+        const liv=(p.history||[]).filter(h=>h.type==='livraison'&&String(h.date).slice(0,7)===mk).reduce((t,h)=>t+h.qty,0);
+        const future=(y*12+m-1)>curYM;
+        const st=future?'':stockAtDate(p,end.toISOString());
+        const pr=future?null:priceAtDate(p,end.toISOString());
+        if(y===year) tot+=use;
+        dRows.push([key,mk,{v:R(use,2),s:'dec'},{v:R(liv),s:'dec'},{v:st===''?'':R(st,2),s:'dec'},{v:pr&&pr.devise==='EUR'?pr.prix:'',s:'dec'}]);
+      });
+      const fl=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
+      const ph=(p.prixHist||[]).filter(x=>x.prix>0&&(x.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
+      const cur=getProductPrice(p);
+      refs.push(fl?fl.prix:ph?ph.prix:(cur&&cur.devise==='EUR'?cur.prix:''));
+      if(tot>bestUse){bestUse=tot;best=key;}
+    });
+    const nD=dRows.length; // dernière ligne de données
+    sheets.push({name:'Données',rows:dRows,cols:[30,10,10,14,14,10],hidden:true});
+    const lRows=[[{v:'Produit',s:'head'},{v:'Mois',s:'head'},{v:'Prix de référence (€)',s:'head'},{v:'Choix',s:'head'}]];
+    const nL=Math.max(prods.length,months.length,2);
+    for(let i=0;i<nL;i++) lRows.push([prods[i]?keyOf(prods[i]):'',months[i]?months[i].key:'',prods[i]&&refs[i]!==''?{v:refs[i],s:'dec'}:'',i===0?'Oui':i===1?'Non':'']);
+    sheets.push({name:'Listes',rows:lRows,cols:[30,10,16,8],hidden:true});
+    const LP=`Listes!$A$2:$A$${1+prods.length}`, LM=`Listes!$B$2:$B$${1+months.length}`, LR=`Listes!$C$2:$C$${1+prods.length}`;
+    const DP=`'Données'!$A$2:$A$${nD}`, DM=`'Données'!$B$2:$B$${nD}`, DU=`'Données'!$C$2:$C$${nD}`, DL=`'Données'!$D$2:$D$${nD}`, DS=`'Données'!$E$2:$E$${nD}`, DX=`'Données'!$F$2:$F$${nD}`;
+    const yStartKey=months.find(x=>x.y===year)?.key||months[0].key;
+    const yEndKey=[...months].reverse().find(x=>x.y===year&&(x.y*12+x.m-1)<=curYM)?.key||months[months.length-1].key;
+    const N=24, r0=14;
+    const A=[];
+    A.push([{v:'Analyse d\'un produit',s:'title'}]);
+    A.push([{v:'Choisissez le produit, la période (24 mois maximum) et les courbes à afficher dans les cases jaunes : le tableau et les graphiques se mettent à jour.',s:'sub'}]);
+    A.push([]);
+    A.push([{v:'Produit',s:'section'},{v:best||(prods[0]?keyOf(prods[0]):''),s:'input'}]);
+    A.push([{v:'Du (mois)',s:'section'},{v:yStartKey,s:'input'}]);
+    A.push([{v:'Au (mois)',s:'section'},{v:yEndKey,s:'input'}]);
+    A.push([]);
+    A.push([{v:'Afficher l\'utilisation',s:'section'},{v:'Oui',s:'input'}]);
+    A.push([{v:'Afficher les commandes',s:'section'},{v:'Oui',s:'input'}]);
+    A.push([{v:'Afficher le stock',s:'section'},{v:'Oui',s:'input'}]);
+    A.push([{v:'Prix de référence (1re livraison)',s:'section'},{f:`IFERROR(IF(INDEX(${LR},MATCH($B$4,${LP},0))=0,"",INDEX(${LR},MATCH($B$4,${LP},0))),"")`,s:'dec'}]);
+    A.push([]);
+    A.push([{v:'Mois',s:'head'},{v:'Utilisé',s:'head'},{v:'Commandes',s:'head'},{v:'Stock fin de mois',s:'head'},{v:'Prix (€)',s:'head'},{v:'Évolution / réf.',s:'head'},{v:'',s:''},{v:'(graph) mois',s:'head'},{v:'Utilisation',s:'head'},{v:'Commandes',s:'head'},{v:'Stock',s:'head'},{v:'Prix (€)',s:'head'},{v:'Évolution',s:'head'}]);
+    for(let k=0;k<N;k++){
+      const r=r0+k;
+      const mk=`IFERROR(IF(MATCH($B$5,${LM},0)+${k}>MATCH($B$6,${LM},0),"",INDEX(${LM},MATCH($B$5,${LM},0)+${k})),"")`;
+      const SUM=(col)=>`IF($A${r}="","",SUMIFS(${col},${DP},$B$4,${DM},$A${r}))`;
+      A.push([{f:mk,s:'txt'},{f:SUM(DU),s:'dec1'},{f:SUM(DL),s:'dec1'},{f:SUM(DS),s:'dec1'},
+        {f:`IF($A${r}="","",IF(SUMIFS(${DX},${DP},$B$4,${DM},$A${r})=0,"",SUMIFS(${DX},${DP},$B$4,${DM},$A${r})))`,s:'dec'},
+        {f:`IF(OR(E${r}="",$B$11=""),"",E${r}/$B$11-1)`,s:'pct'},'',
+        {f:`A${r}`,s:'txt'},{f:`IF(OR($A${r}="",$B$8<>"Oui"),NA(),B${r})`,s:'dec1'},{f:`IF(OR($A${r}="",$B$9<>"Oui"),NA(),C${r})`,s:'dec1'},{f:`IF(OR($A${r}="",$B$10<>"Oui"),NA(),D${r})`,s:'dec1'},
+        {f:`IF(E${r}="",NA(),E${r})`,s:'dec'},{f:`IF(F${r}="",NA(),F${r})`,s:'pct'}]);
+    }
+    const rE=r0+N-1;
+    A.push([{v:'TOTAL',s:'total'},{f:`SUM(B${r0}:B${rE})`,s:'totalDec'},{f:`SUM(C${r0}:C${rE})`,s:'totalDec'},{v:'',s:'total'},{v:'',s:'total'},{v:'',s:'total'}]);
+    const AN='Analyse', cat=`'${AN}'!$H$${r0}:$H$${rE}`, col=c=>`'${AN}'!$${c}$${r0}:$${c}$${rE}`;
+    sheets.push({name:AN,rows:A,cols:[30,22,12,16,12,14,3,12,11,11,11,11,11],hiddenCols:[7,8,9,10,11,12],portrait:true,
+      validations:[{sqref:'B4',list:LP},{sqref:'B5 B6',list:LM},{sqref:'B8:B10',list:'Listes!$D$2:$D$3'}],
+      charts:[
+        {title:'Utilisation, commandes et stock',from:[0,rE+3],to:[6,rE+23],cat,series:[{name:'Utilisation',ref:col('I'),color:'DC2626'},{name:'Commandes',ref:col('J'),color:'16A34A'},{name:'Stock',ref:col('K'),color:'2563EB'}]},
+        {title:'Prix en vigueur (€)',from:[0,rE+24],to:[6,rE+41],cat,yFmt:'#,##0.00 "€"',series:[{name:'Prix (€)',ref:col('L'),color:'7C3AED'}]},
+        {title:'Évolution du prix par rapport à la 1re livraison',from:[0,rE+42],to:[6,rE+59],cat,yFmt:'+0%;-0%;0%',series:[{name:'Évolution',ref:col('M'),color:'EA580C'}]}
+      ]});
+  }
   downloadBlob(buildXlsx(sheets),`rapport_annuel_stockzone_${year}.xlsx`);
   toast(`📥 Rapport ${year} généré`,'success');
 }
