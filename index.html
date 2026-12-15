@@ -1029,7 +1029,7 @@ table.inv-tbl input.sz-inp:focus{border-color:var(--blue);background:#fff}
   </div>
   <div class="fg" id="liv-zone-wrap" style="display:none"><label class="fl">Zone</label><select id="liv-zone" class="fi" onchange="document.getElementById('liv-rows').innerHTML='';addLivRow()"></select></div>
   <div class="form-row">
-    <div class="fg"><label class="fl" id="liv-date-lbl">Date</label><input type="date" id="liv-date" class="fi"></div>
+    <div class="fg"><label class="fl" id="liv-date-lbl">Date</label><input type="date" id="liv-date" class="fi" onchange="document.querySelectorAll('#liv-rows .prod-input-row').forEach(livRowStockHint)"></div>
     <div class="fg" id="liv-prevue-wrap" style="display:none"><label class="fl">Livraison prévue</label><input type="date" id="liv-prevue" class="fi"></div>
   </div>
   <div class="form-row">
@@ -2079,7 +2079,7 @@ function calcDaysRemainingFromHistory(p) {
   const prevD = new Date(prev.date), lastD = new Date(last.date);
   const days = Math.round((lastD-prevD)/86400000);
   if (days <= 0) return null;
-  const adj = p.history.filter(h=>['livraison','pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&new Date(h.date)>prevD&&new Date(h.date)<=lastD).reduce((s,h)=>s+h.qty,0);
+  const adj = p.history.filter(h=>!h.noStock&&['livraison','pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&new Date(h.date)>prevD&&new Date(h.date)<=lastD).reduce((s,h)=>s+h.qty,0);
   const consumed = Math.max(0, prev.qty + adj - last.qty) + horsStockIn(p, prev.date, last.date);
   if (consumed <= 0) return null;
   const daily = consumed / days;
@@ -2739,6 +2739,8 @@ function renderHistory() {
     const sub = (item.fournisseur?` · ${esc(item.fournisseur)}`:(item.notes?` · ${esc(item.notes)}`:''))
       + (item.type==='livraison'&&item.prix>0?` · ${fmtMoney(item.prix,item.devise)}/u = ${fmtMoney(item.prix*item.qty,item.devise)}`:'')
       + (item.cmdId?' · ⏳ commande':'')
+      + (item.type==='livraison'&&item.noStock?' · non ajoutée au stock':'')
+      + (item.type==='livraison'&&item.absorbedFrom?` · ${r2(item.absorbedFrom.reduce((t,a)=>t+a.qty,0))} don(s) repris`:'')
       + (item.type==='don'&&item.horsStock>0?` · ${item.horsStock} hors stock (non inventorié)`:'');
     let sizesLine = '';
     if (item.type==='livraison' && currentProduct.sized) {
@@ -3018,6 +3020,7 @@ function saveHistEdit() {
     const tot = Object.values(newSizes).reduce((a,v)=>a+v,0);
     if (tot && tot!==newQty) { toast(`⚠ Total des tailles (${tot}) ≠ quantité (${newQty})`,'error'); return; }
   }
+  if (item.type==='livraison') releaseAbsorb(product, item);
   item.date = document.getElementById('eh-date').value || item.date;
   item.qty = newQty;
   if (item.type==='livraison') item.fournisseur = document.getElementById('eh-four').value.trim()||undefined;
@@ -3028,6 +3031,10 @@ function saveHistEdit() {
     const total = Math.max(0, parseFloat(document.getElementById('eh-prix').value)||0);
     const np = (total>0 && newQty>0) ? total/newQty : 0;
     if (np>0) { item.prix = np; item.devise = item.devise || getProductPrice(product)?.devise || 'EUR'; } else { delete item.prix; delete item.devise; }
+  }
+  if (item.type==='livraison' && item.stockMode==='absorb' && !item.noStock) {
+    const li=(product.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop();
+    if(!li||new Date(item.date)>new Date(li)) absorbHorsStock(product, item);
   }
   // Recalculate current qty from most recent inventory entry
   recalcQty(product);
@@ -3044,6 +3051,12 @@ async function deleteHistItem(hid, e) {
   if (!currentProduct) return;
   const ok = await confirm2('Supprimer cette entrée ?','Cette action ne peut pas être annulée.','Supprimer');
   if (!ok) return;
+  const _del = currentProduct.history.find(h=>h.id===hid);
+  if (_del && _del.type==='livraison') {
+    const eff = livStockEffect(currentProduct, _del);
+    if (currentProduct.sizes) Object.entries(eff).forEach(([k,v])=>{ if(k!=='_') currentProduct.sizes[k]=Math.max(0,(currentProduct.sizes[k]||0)-v); });
+    releaseAbsorb(currentProduct, _del);
+  }
   currentProduct.history = currentProduct.history.filter(h=>h.id!==hid);
   recalcQty(currentProduct);
   save();
@@ -3168,13 +3181,13 @@ function recalcQty(product) {
       return b._i-a._i; // same date → last inserted wins
     });
   if (!invs.length) {
-    product.qty = product.history.filter(h=>h.type==='livraison').reduce((s,h)=>s+h.qty, 0);
+    product.qty = product.history.filter(h=>h.type==='livraison'&&!h.noStock).reduce((s,h)=>s+h.qty, 0);
     return;
   }
   let qty = invs[0].qty;
   const refDate = new Date(invs[0].date);
   product.history.filter(h=>
-    (h.type==='livraison'||h.type==='pret'||h.type==='emprunt'||h.type==='retour_pret'||h.type==='retour_emprunt'||h.type==='vente')
+    ((h.type==='livraison'&&!h.noStock)||h.type==='pret'||h.type==='emprunt'||h.type==='retour_pret'||h.type==='retour_emprunt'||h.type==='vente')
     &&new Date(h.date)>refDate
   ).forEach(h=>qty+=h.qty);
   // Dons après le dernier inventaire : seule la part prise sur le stock est retirée
@@ -3532,7 +3545,7 @@ function renderConsoTab() {
   const raw = [];
   for (let i=1;i<invs.length;i++) {
     const prev=invs[i-1], cur=invs[i];
-    const livsBetween = p.history.filter(h=>h.type==='livraison'&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date)).reduce((s,h)=>s+h.qty,0);
+    const livsBetween = p.history.filter(h=>h.type==='livraison'&&!h.noStock&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date)).reduce((s,h)=>s+h.qty,0);
     const pretAdj = p.history.filter(h=>['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date)).reduce((s,h)=>s+h.qty,0);
     const cons = Math.max(0, r2(prev.qty + livsBetween + pretAdj - cur.qty));
     const ym = cur.date.slice(0,7); // YYYY-MM
@@ -3775,6 +3788,7 @@ function setLivMode(m){
   document.getElementById('liv-date-lbl').textContent=cmd?'Date de commande':'Date de réception';
   document.getElementById('liv-prevue-wrap').style.display=cmd?'':'none';
   document.getElementById('liv-save-btn').textContent=cmd?'⏳ Enregistrer la commande':'✅ Confirmer la livraison';
+  document.querySelectorAll('#liv-rows .liv-stock-wrap').forEach(w=>w.style.display=cmd?'none':'');
 }
 function openNewCommande(){ _livModeNext='commande'; showModal('livraison'); }
 function addLivRow() {
@@ -3797,11 +3811,42 @@ function addLivRow() {
       <span class="liv-dev">€ (total)</span>
       <span class="liv-prix-hint" style="font-size:11px"></span>
     </div>
+    <div class="liv-stock-wrap" style="flex-basis:100%;margin-top:6px;${_livMode==='commande'?'display:none':''}">
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)">
+        <span>Stock</span>
+        <select class="fi liv-stock" style="flex:1;padding:6px 8px;font-size:12px" onchange="livRowStockHint(this.closest('.prod-input-row'))">
+          <option value="add">Ajouter au stock</option>
+          <option value="absorb">Ajouter moins les dons faits depuis</option>
+          <option value="none">Ne pas ajouter au stock</option>
+        </select>
+      </div>
+      <div class="liv-stock-hint" style="font-size:11px;margin-top:3px"></div>
+    </div>
   `;
   div.querySelector('select').innerHTML = unitOptions('pièces');
   document.getElementById('liv-rows').appendChild(div);
 }
 
+// Dons "hors stock" faits après une date, par taille ('_' = sans taille)
+function horsStockSince(p, date){
+  const d=new Date(date), out={};
+  (p&&p.history||[]).filter(h=>h.type==='don'&&h.horsStock>0&&new Date(h.date)>d).forEach(h=>{const k=h.size||'_';out[k]=r2((out[k]||0)+h.horsStock);});
+  return out;
+}
+function livRowStockHint(row){
+  const el=row.querySelector('.liv-stock-hint'); if(!el) return;
+  const p=livFindProduct(row.querySelector('.liv-name').value);
+  const mode=row.querySelector('.liv-stock').value;
+  const date=document.getElementById('liv-date').value||today();
+  const hs=horsStockSince(p,date+'T00:00:00.000Z');
+  const txt=Object.entries(hs).map(([k,v])=>k==='_'?`${v}`:`${k} ${v}`).join(', ');
+  const li=p&&(p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop();
+  const before=li&&!(new Date(date+'T23:59:59.000Z')>new Date(li));
+  if(mode==='none') el.innerHTML='<span style="color:var(--text2)">Enregistrée (prix, Stats, historique) sans changer le stock.</span>';
+  else if(before) el.innerHTML=`<span style="color:var(--text2)">Date antérieure au dernier inventaire (${_fdFr(li.slice(0,10))}) : déjà comptée, le stock ne change pas.</span>`;
+  else if(mode==='absorb') el.innerHTML=txt?`<span style="color:#16a34a;font-weight:600">Dons hors stock depuis le ${_fdFr(date)} repris : ${txt} — seul le reste entre en stock.</span>`:'<span style="color:var(--text2)">Aucun don hors stock depuis cette date : tout entre en stock.</span>';
+  else el.innerHTML=txt?`<span style="color:#b45309;font-weight:600">⚠ ${txt} donné(s) hors stock depuis le ${_fdFr(date)} : choisissez « moins les dons faits depuis » pour un stock juste.</span>`:'';
+}
 function livFindProduct(name) {
   const zd=S.zones[livZone()]||{products:[]};
   const n=(name||'').trim().toLowerCase();
@@ -3810,6 +3855,7 @@ function livFindProduct(name) {
 
 function livRowCheckSizes(row) {
   const p=livFindProduct(row.querySelector('.liv-name').value);
+  livRowStockHint(row);
   const uSel=row.querySelector('.liv-unit');
   if(p&&p.unit&&uSel&&uSel.dataset.pid!==p.id){
     if(![...uSel.options].some(o=>o.value===p.unit)) uSel.add(new Option(p.unit,p.unit));
@@ -3843,6 +3889,33 @@ function livRowSumSizes(row) {
   row.querySelector('.liv-qty').value=tot||'';
 }
 
+// Une livraison "moins les dons faits depuis" reprend les dons notés "hors stock" après sa date :
+// ils deviennent "pris sur le stock" et seule la différence entre en stock.
+function absorbHorsStock(p, entry){
+  const d=new Date(entry.date), bySize=!!entry.sizes, rem=bySize?{...entry.sizes}:{_:entry.qty}, abs={}, from=[];
+  (p.history||[]).filter(h=>h.type==='don'&&h.horsStock>0&&new Date(h.date)>d).sort((a,b)=>new Date(a.date)-new Date(b.date)).forEach(h=>{
+    const k=bySize?h.size:'_'; if(!k||!(rem[k]>0)) return;
+    const t=Math.min(rem[k],h.horsStock);
+    h.horsStock=r2(h.horsStock-t); if(!(h.horsStock>0)) delete h.horsStock;
+    rem[k]=r2(rem[k]-t); abs[k]=r2((abs[k]||0)+t); from.push({id:h.id,qty:t});
+  });
+  if(from.length) entry.absorbedFrom=from; else delete entry.absorbedFrom;
+  return abs;
+}
+function releaseAbsorb(p, entry){
+  (entry.absorbedFrom||[]).forEach(a=>{const h=(p.history||[]).find(x=>x.id===a.id); if(h) h.horsStock=r2((h.horsStock||0)+a.qty);});
+  delete entry.absorbedFrom;
+}
+// Effet d'une livraison sur le stock, par taille ('_' = sans taille) : 0 si non ajoutée ou antérieure au dernier inventaire
+function livStockEffect(p, entry){
+  if(entry.noStock) return {};
+  const li=(p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop();
+  if(li&&!(new Date(entry.date)>new Date(li))) return {};
+  const abs={}; (entry.absorbedFrom||[]).forEach(a=>{const h=(p.history||[]).find(x=>x.id===a.id); const k=entry.sizes?(h&&h.size):'_'; if(k) abs[k]=(abs[k]||0)+a.qty;});
+  const base=entry.sizes?{...entry.sizes}:{_:entry.qty}, out={};
+  Object.entries(base).forEach(([k,v])=>{const x=r2(v-(abs[k]||0)); if(x) out[k]=x;});
+  return out;
+}
 function applyLivraison(zk, name, unit, o) {
   const zd=S.zones[zk];
   let p=zd.products.find(x=>x.name.toLowerCase()===name.toLowerCase());
@@ -3852,21 +3925,26 @@ function applyLivraison(zk, name, unit, o) {
     ...(o.fournisseur?{fournisseur:o.fournisseur}:{}),
     ...(o.notes?{notes:o.notes}:{}),
     ...(o.cmdId?{cmdId:o.cmdId}:{})};
+  const mode=o.stockMode||'add';
+  if(mode==='none') entry.noStock=true;
+  if(mode==='absorb') entry.stockMode='absorb';
   if(p){
     // Livraison antérieure au dernier inventaire : déjà comptée par cet inventaire, le stock ne change pas
     const li=(p.history||[]).filter(h=>(h.type==='inventaire'||h.type==='inventaire_base')&&h.date).map(h=>h.date).sort((a,b)=>new Date(a)-new Date(b)).pop();
-    const counts=!li||new Date(entry.date)>new Date(li);
+    const counts=mode!=='none'&&(!li||new Date(entry.date)>new Date(li));
     if(counts){
+      if(mode==='absorb') absorbHorsStock(p,entry);
+      const eff=livStockEffect(p,entry);
       if(p.sized&&entry.sizes){
         if(!p.sizes) p.sizes={};
-        Object.entries(entry.sizes).forEach(([sz,q])=>{p.sizes[sz]=(p.sizes[sz]||0)+q;});
+        Object.entries(eff).forEach(([sz,q])=>{p.sizes[sz]=(p.sizes[sz]||0)+q;});
       }
-      p.qty+=o.qty;
+      p.qty=r2(p.qty+Object.values(eff).reduce((a,v)=>a+v,0));
     }
     if(unit) p.unit=unit;
     p.history.push(entry);
   } else {
-    p={id:uid(),name,category:'Général',qty:o.qty,unit:unit||'pièces',seuil:0,history:[entry]};
+    p={id:uid(),name,category:'Général',qty:mode==='none'?0:o.qty,unit:unit||'pièces',seuil:0,history:[entry]};
     zd.products.push(p);
   }
   if(o.prix>0) setProductPrice(p,o.prix,o.devise,entry.date);
@@ -3886,11 +3964,11 @@ function readLivRow(row) {
     row.querySelectorAll('.liv-sz').forEach(i=>{const q=Math.max(0,parseInt(i.value)||0);if(q>0)sizes[i.dataset.sz]=q;});
     const qty=Object.values(sizes).reduce((a,v)=>a+v,0);
     if(!qty||qty>1e9) return null;
-    return {name,unit,p,qty,sizes,prix:total>0?total/qty:0,devise};
+    return {name,unit,p,qty,sizes,prix:total>0?total/qty:0,devise,stockMode:row.querySelector('.liv-stock')?.value||'add'};
   }
   const qty=parseFloat(row.querySelector('.liv-qty').value);
   if(!isFinite(qty)||qty<=0||qty>1e9) return null;
-  return {name,unit,p,qty,sizes:null,prix:total>0?total/qty:0,devise};
+  return {name,unit,p,qty,sizes:null,prix:total>0?total/qty:0,devise,stockMode:row.querySelector('.liv-stock')?.value||'add'};
 }
 
 function saveLivraison() {
@@ -3912,7 +3990,7 @@ function saveLivraison() {
     toast(`⏳ ${items.length} commande(s) en cours enregistrée(s) — stock inchangé`,'success');
     return;
   }
-  items.forEach(it=>applyLivraison(zk,it.name,it.unit,{date,qty:it.qty,sizes:it.sizes,prix:it.prix,devise:it.devise,fournisseur:four}));
+  items.forEach(it=>applyLivraison(zk,it.name,it.unit,{date,qty:it.qty,sizes:it.sizes,prix:it.prix,devise:it.devise,fournisseur:four,stockMode:it.stockMode}));
   save();hideModal('modal-livraison');switchZone(currentZone);
   toast(`✅ Livraison de ${items.length} produit(s) enregistrée`,'success');
 }
@@ -4607,7 +4685,7 @@ function calcConso(product, period='month', opts={}) {
   for(let i=1;i<invs.length;i++){
     const prev=invs[i-1],cur=invs[i];
     const livs=product.history
-      .filter(h=>h.type==='livraison'&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date)
+      .filter(h=>h.type==='livraison'&&!h.noStock&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date)
         &&(!filterLivraisons||((!fromDate||h.date.slice(0,10)>=fromDate)&&(!toDate||h.date.slice(0,10)<=toDate))))
       .reduce((s,h)=>s+h.qty,0);
     const pretAdj=product.history
@@ -5026,7 +5104,7 @@ function buildConsoExport() {
     it.intervals=[];
     for(let i=1;i<invs.length;i++){
       const prev=invs[i-1],cur=invs[i];
-      const lv=livs.filter(h=>day(h.date)>day(prev.date)&&day(h.date)<=day(cur.date));
+      const lv=livs.filter(h=>!h.noStock&&day(h.date)>day(prev.date)&&day(h.date)<=day(cur.date));
       const livTot=lv.reduce((t,h)=>t+h.qty,0);
       const adj=p.history.filter(h=>['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&day(h.date)>day(prev.date)&&day(h.date)<=day(cur.date)).reduce((t,h)=>t+h.qty,0);
       const cons=Math.max(0,prev.qty+livTot+adj-cur.qty)+horsStockIn(p,prev.date,cur.date);
@@ -5305,7 +5383,7 @@ function renderCompareTable(){
   const rows=[];
   for(let i=1;i<invs.length;i++){
     const prev=invs[i-1],cur=invs[i];
-    const livs=found.history.filter(h=>h.type==='livraison'&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date));
+    const livs=found.history.filter(h=>h.type==='livraison'&&!h.noStock&&new Date(h.date)>new Date(prev.date)&&new Date(h.date)<=new Date(cur.date));
     const livTotal=livs.reduce((s,h)=>s+h.qty,0);
     const cons=Math.max(0,prev.qty+livTotal-cur.qty)+horsStockIn(found,prev.date,cur.date);
     const days=Math.round((new Date(cur.date)-new Date(prev.date))/(86400000));
@@ -5378,7 +5456,7 @@ function calcSizeMonthly(p, year) {
     const prev=invs[i-1],cur=invs[i];
     const a=new Date(prev.date),b=new Date(cur.date);
     if(b<=yStart||a>=yEnd) continue;
-    const livs=p.history.filter(h=>h.type==='livraison'&&new Date(h.date)>a&&new Date(h.date)<=b);
+    const livs=p.history.filter(h=>h.type==='livraison'&&!h.noStock&&new Date(h.date)>a&&new Date(h.date)<=b);
     const days=Math.max(1,Math.round((Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),b.getUTCDate())-Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()))/86400000));
     if(livs.some(h=>!h.sizes)){ eachDay(a,b,m=>unknown[m]=true); continue; }
     const perDay={};
@@ -5465,7 +5543,7 @@ function calcMonthlyUse(p, year){
     const prev=invs[i-1],cur=invs[i], a=new Date(prev.date), b=new Date(cur.date);
     if(b<=yStart||a>=yEnd) continue;
     const inI=h=>new Date(h.date)>a&&new Date(h.date)<=b;
-    const liv=p.history.filter(h=>h.type==='livraison'&&inI(h)).reduce((t,h)=>t+h.qty,0);
+    const liv=p.history.filter(h=>h.type==='livraison'&&!h.noStock&&inI(h)).reduce((t,h)=>t+h.qty,0);
     const adj=p.history.filter(h=>['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(h.type)&&inI(h)).reduce((t,h)=>t+h.qty,0);
     const cons=Math.max(0,prev.qty+liv+adj-cur.qty)+horsStockIn(p,prev.date,cur.date);
     const d0=Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()), d1=Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),b.getUTCDate());
@@ -5863,7 +5941,7 @@ function _livListHTML(fixedZone){
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
           <div style="min-width:0">
             <div style="font-weight:700;font-size:15px">${esc(p.name)}</div>
-            <div style="font-size:12px;color:var(--text2)">${_fdFr(String(h.date).slice(0,10))}${!_livViewZone()&&_livF.zone==='all'?' · '+esc((z.icon||'')+' '+z.name):''}${h.fournisseur?' · '+esc(h.fournisseur):''}${h.cmdId?' · ⏳ commande':''}</div>
+            <div style="font-size:12px;color:var(--text2)">${_fdFr(String(h.date).slice(0,10))}${!_livViewZone()&&_livF.zone==='all'?' · '+esc((z.icon||'')+' '+z.name):''}${h.fournisseur?' · '+esc(h.fournisseur):''}${h.cmdId?' · ⏳ commande':''}${h.noStock?' · <b>non ajoutée au stock</b>':''}${h.absorbedFrom?` · ${r2(h.absorbedFrom.reduce((t,a)=>t+a.qty,0))} don(s) repris`:''}</div>
             ${sz?`<div style="font-size:12px;color:var(--text2)">${sz}</div>`:''}
             <div style="font-size:12px;margin-top:3px;font-weight:600;color:${noPrice?'#a16207':'var(--text)'}">${noPrice?'⚠ Prix manquant — touchez pour compléter':`${fmtMoney(h.prix,h.devise)}/u = <b>${fmtMoney(h.prix*h.qty,h.devise)}</b>`}</div>
           </div>
@@ -5902,7 +5980,13 @@ function openEditLiv(zk,pid,hid){
     <label class="fl">Prix total de la livraison ${!(h.prix>0)&&lk?`<span style="font-weight:400;text-transform:none;color:#a16207">(prix unitaire en vigueur : ${fmtMoney(lk.prix,lk.devise)})</span>`:''}</label>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px"><input type="number" id="el-prix" class="fi" min="0" step="0.01" inputmode="decimal" value="${h.prix>0?+(h.prix*h.qty).toFixed(2):''}" placeholder="0,00" style="${!(h.prix>0)?'background:#fef9c3;border-color:#facc15':''}"><span>${DEVISE_SYM[(lk&&lk.devise)||'EUR']||'€'} (total)</span></div>
     <div id="el-unit" style="font-size:12px;color:var(--text2);margin-bottom:10px"></div>
-    <label class="fl">Fournisseur</label><input id="el-four" class="fi" maxlength="100" value="${esc(h.fournisseur||'')}" style="margin-bottom:14px" autocomplete="off">
+    <label class="fl">Fournisseur</label><input id="el-four" class="fi" maxlength="100" value="${esc(h.fournisseur||'')}" style="margin-bottom:10px" autocomplete="off">
+    <label class="fl">Stock</label>
+    <select id="el-stock" class="fi" style="margin-bottom:14px">
+      <option value="add"${!h.noStock&&h.stockMode!=='absorb'?' selected':''}>Ajouter au stock</option>
+      <option value="absorb"${h.stockMode==='absorb'?' selected':''}>Ajouter moins les dons faits depuis</option>
+      <option value="none"${h.noStock?' selected':''}>Ne pas ajouter au stock</option>
+    </select>
     <button id="el-ok" class="btn-primary btn-green">💾 Enregistrer</button>
     <button id="el-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
   </div>`;
@@ -5922,14 +6006,19 @@ function openEditLiv(zk,pid,hid){
     if(sized){ sizes={}; box.querySelectorAll('.el-sz').forEach(i=>{const q=Math.max(0,parseInt(i.value)||0);if(q>0)sizes[i.dataset.sz]=q;}); qty=Object.values(sizes).reduce((a,v)=>a+v,0); }
     else qty=Math.max(0,parseFloat(box.querySelector('#el-qty').value)||0);
     if(!qty){toast('⚠ Quantité invalide','error');return;}
-    // Stock par taille : retirer l'ancien effet, appliquer le nouveau (seulement après le dernier inventaire)
-    if(sized&&p.sizes){
-      if(after(h.date)) Object.entries(h.sizes).forEach(([k,v])=>{p.sizes[k]=Math.max(0,(p.sizes[k]||0)-v);});
-    }
+    // Stock par taille : retirer l'ancien effet, défaire les dons repris, appliquer le nouvel effet
+    const oldEff=livStockEffect(p,h);
+    if(p.sizes) Object.entries(oldEff).forEach(([k,v])=>{if(k!=='_') p.sizes[k]=Math.max(0,(p.sizes[k]||0)-v);});
+    releaseAbsorb(p,h);
     const oldDay=String(h.date).slice(0,10);
     h.date=d===oldDay?h.date:(d===today()?nowIso():d);
     h.qty=qty; if(sizes) h.sizes=sizes;
-    if(sized&&p.sizes&&after(h.date)) Object.entries(sizes).forEach(([k,v])=>{p.sizes[k]=(p.sizes[k]||0)+v;});
+    const mode=box.querySelector('#el-stock').value;
+    delete h.noStock; delete h.stockMode;
+    if(mode==='none') h.noStock=true;
+    if(mode==='absorb'){ h.stockMode='absorb'; if(after(h.date)) absorbHorsStock(p,h); }
+    const newEff=livStockEffect(p,h);
+    if(p.sizes) Object.entries(newEff).forEach(([k,v])=>{if(k!=='_') p.sizes[k]=(p.sizes[k]||0)+v;});
     const four=box.querySelector('#el-four').value.trim().slice(0,100); if(four) h.fournisseur=four; else delete h.fournisseur;
     const totalPrix=Math.max(0,parseFloat(box.querySelector('#el-prix').value)||0);
     const prix=totalPrix>0?totalPrix/qty:0;
