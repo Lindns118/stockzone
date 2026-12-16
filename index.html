@@ -5274,7 +5274,7 @@ function _zipStore(files){
 // sheets: [{name, cols:[largeurs], rows:[[cellule…]], freeze:n°ligne, filter:{row,cols}}]
 // cellule : valeur simple ou {v, s:'title'|'sub'|'head'|'int'|'dec'|'dec1'|'date'|'total'|'totalInt'|'totalDec'|'warn'|'section'}
 function buildXlsx(sheets){
-  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16};
+  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16,inputInt:17};
   const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
   const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
   const sheetXml=sh=>{
@@ -5283,7 +5283,7 @@ function buildXlsx(sheets){
     if(sh.cols&&sh.cols.length) x+='<cols>'+sh.cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"${(sh.hiddenCols||[]).includes(i)?' hidden="1"':''}/>`).join('')+'</cols>';
     x+='<sheetData>';
     sh.rows.forEach((row,ri)=>{
-      x+=`<row r="${ri+1}">`;
+      x+=`<row r="${ri+1}"${(sh.hiddenRows||[]).includes(ri+1)?' hidden="1"':''}>`;
       (row||[]).forEach((c,ci)=>{
         const inTable=sh.freeze&&ri+1>sh.freeze&&ci<(sh.rows[sh.freeze-1]||[]).length;
         if((c===null||c===undefined||c==='')&&!inTable)return;
@@ -5311,7 +5311,7 @@ function buildXlsx(sheets){
    +'<fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF1A1F6E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FFB45309"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font></fonts>'
    +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill></fills>'
    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders>'
-   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="17">'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="18">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
@@ -5329,6 +5329,7 @@ function buildXlsx(sheets){
    +'<xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'<xf numFmtId="167" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
    +'<xf numFmtId="167" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="1" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
@@ -5871,35 +5872,35 @@ function exportAnnualXLSX(year){
   };
   livSheet('Livraisons (toutes)','Livraisons de l\'année — toutes les zones',zones,true);
   zones.forEach(([k,z])=>livSheet(('Livraisons '+z.name).slice(0,31),`${z.icon||''} Livraisons de l'année — ${z.name}`.trim(),[[k,z]],false));
-  // ===== Analyse : choix d'un produit et d'une période, graphiques =====
+  // ===== Données (modifiables) + Analyse : produit, année, mois 01-12, tableau horizontal, graphiques =====
   {
     const now=new Date(), curYM=now.getFullYear()*12+now.getMonth();
-    let minYM=Infinity;
-    zones.forEach(([k,z])=>z.products.forEach(p=>(p.history||[]).forEach(h=>{const m=String(h.date||'').match(/^(\d{4})-(\d{2})/);if(m&&+m[1]>2000){const v=+m[1]*12+(+m[2]-1);if(v<minYM)minYM=v;}})));
-    if(minYM===Infinity) minYM=year*12;
-    minYM=Math.max(minYM,curYM-59);
-    const lastYM=Math.max(curYM,year*12+11);
-    const months=[]; for(let v=minYM;v<=lastYM;v++) months.push({y:Math.floor(v/12),m:v%12+1,key:`${Math.floor(v/12)}-${String(v%12+1).padStart(2,'0')}`});
+    let minY=year;
+    zones.forEach(([k,z])=>z.products.forEach(p=>(p.history||[]).forEach(h=>{const m=String(h.date||'').match(/^(\d{4})/);if(m&&+m[1]>2000&&+m[1]<minY)minY=+m[1];})));
+    minY=Math.max(minY,year-4);
+    const years=[]; for(let y=minY;y<=Math.max(year,now.getFullYear());y++) years.push(y);
+    const MM=['01','02','03','04','05','06','07','08','09','10','11','12'];
     const names={}; const prods=[];
     zones.forEach(([k,z])=>z.products.forEach(p=>{ if(!(p.history||[]).length) return; prods.push({p,z}); names[p.name]=(names[p.name]||0)+1; }));
     const keyOf=({p,z})=>names[p.name]>1?`${p.name} (${z.name})`:p.name;
     prods.sort((a,b)=>keyOf(a).localeCompare(keyOf(b),'fr'));
-    // Données mensuelles
-    const dRows=[[{v:'Produit',s:'head'},{v:'Mois',s:'head'},{v:'Utilisé',s:'head'},{v:'Commandes (livré)',s:'head'},{v:'Stock fin de mois',s:'head'},{v:'Prix (€)',s:'head'}]];
+    // --- Feuille Données : une ligne par produit × année × mois ; cases jaunes modifiables, coûts en formules
+    const dRows=top('Données mensuelles par produit','modifiez les cases jaunes (quantités, stock, prix) : les coûts, l\'Analyse et ses graphiques se recalculent');
+    dRows.push(H(['Produit','Zone','Unité','Année','Mois','Utilisé','Commandes (livré)','Stock fin de mois','Prix unitaire (€)','Coût utilisé (€)','Coût commandes (€)','Valeur stock (€)']));
     const refs=[]; let best=null,bestUse=-1;
     prods.forEach(o=>{
-      const p=o.p, key=keyOf(o), useBy={};
-      for(let y=months[0].y;y<=months[months.length-1].y;y++) useBy[y]=calcMonthlyUse(p,y).months;
-      let tot=0;
-      months.forEach(({y,m,key:mk})=>{
-        const end=new Date(Date.UTC(y,m,0,23,59,59));
-        const use=useBy[y][m]||0;
-        const liv=(p.history||[]).filter(h=>h.type==='livraison'&&String(h.date).slice(0,7)===mk).reduce((t,h)=>t+h.qty,0);
-        const future=(y*12+m-1)>curYM;
-        const st=future?'':stockAtDate(p,end.toISOString());
-        const pr=future?null:priceAtDate(p,end.toISOString());
-        if(y===year) tot+=use;
-        dRows.push([key,mk,{v:R(use,2),s:'dec'},{v:R(liv),s:'dec'},{v:st===''?'':R(st,2),s:'dec'},{v:pr&&pr.devise==='EUR'?pr.prix:'',s:'dec'}]);
+      const p=o.p, key=keyOf(o); let tot=0;
+      years.forEach(y=>{
+        const use=calcMonthlyUse(p,y).months;
+        MM.forEach((mm,i)=>{
+          const m=i+1, ym=y*12+m-1, future=ym>curYM, end=new Date(Date.UTC(y,m,0,23,59,59)).toISOString();
+          const liv=(p.history||[]).filter(h=>h.type==='livraison'&&String(h.date).slice(0,7)===`${y}-${mm}`).reduce((t,h)=>t+h.qty,0);
+          const st=future?'':stockAtDate(p,end), pr=future?null:priceAtDate(p,end);
+          if(y===year) tot+=use[m]||0;
+          const r=dRows.length+1;
+          dRows.push([key,o.z.name,p.unit||'',{v:y,s:'int'},mm,{v:R(use[m]||0,2),s:'input'},{v:R(liv),s:'input'},{v:st===''?'':R(st,2),s:'input'},{v:pr&&pr.devise==='EUR'?pr.prix:'',s:'input'},
+            {f:`IF(I${r}="","",F${r}*I${r})`,s:'dec'},{f:`IF(I${r}="","",G${r}*I${r})`,s:'dec'},{f:`IF(OR(I${r}="",H${r}=""),"",H${r}*I${r})`,s:'dec'}]);
+        });
       });
       const fl=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&(h.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
       const ph=(p.prixHist||[]).filter(x=>x.prix>0&&(x.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
@@ -5907,50 +5908,60 @@ function exportAnnualXLSX(year){
       refs.push(fl?fl.prix:ph?ph.prix:(cur&&cur.devise==='EUR'?cur.prix:''));
       if(tot>bestUse){bestUse=tot;best=key;}
     });
-    const nD=dRows.length; // dernière ligne de données
-    sheets.push({name:'Données',rows:dRows,cols:[30,10,10,14,14,10],hidden:true});
-    const lRows=[[{v:'Produit',s:'head'},{v:'Mois',s:'head'},{v:'Prix de référence (€)',s:'head'},{v:'Choix',s:'head'}]];
-    const nL=Math.max(prods.length,months.length,2);
-    for(let i=0;i<nL;i++) lRows.push([prods[i]?keyOf(prods[i]):'',months[i]?months[i].key:'',prods[i]&&refs[i]!==''?{v:refs[i],s:'dec'}:'',i===0?'Oui':i===1?'Non':'']);
-    sheets.push({name:'Listes',rows:lRows,cols:[30,10,16,8],hidden:true});
-    const LP=`Listes!$A$2:$A$${1+prods.length}`, LM=`Listes!$B$2:$B$${1+months.length}`, LR=`Listes!$C$2:$C$${1+prods.length}`;
-    const DP=`'Données'!$A$2:$A$${nD}`, DM=`'Données'!$B$2:$B$${nD}`, DU=`'Données'!$C$2:$C$${nD}`, DL=`'Données'!$D$2:$D$${nD}`, DS=`'Données'!$E$2:$E$${nD}`, DX=`'Données'!$F$2:$F$${nD}`;
-    const yStartKey=months.find(x=>x.y===year)?.key||months[0].key;
-    const yEndKey=[...months].reverse().find(x=>x.y===year&&(x.y*12+x.m-1)<=curYM)?.key||months[months.length-1].key;
-    const N=24, r0=14;
+    const d1=5, dN=dRows.length;
+    sheets.push({name:'Données',rows:dRows,cols:[28,14,10,8,7,11,14,14,14,14,16,14],freeze:4,filter:{row:4,cols:12}});
+    // --- Listes (masquée)
+    const lRows=[[{v:'Produit',s:'head'},{v:'Année',s:'head'},{v:'Mois',s:'head'},{v:'Prix de référence (€)',s:'head'},{v:'Choix',s:'head'}]];
+    const nL=Math.max(prods.length,years.length,12,2);
+    for(let i=0;i<nL;i++) lRows.push([prods[i]?keyOf(prods[i]):'',years[i]!=null?{v:years[i],s:'int'}:'',MM[i]||'',prods[i]&&refs[i]!==''?{v:refs[i],s:'dec'}:'',i===0?'Oui':i===1?'Non':'']);
+    sheets.push({name:'Listes',rows:lRows,cols:[30,8,6,16,8],hidden:true});
+    const LP=`Listes!$A$2:$A$${1+prods.length}`, LY=`Listes!$B$2:$B$${1+years.length}`, LM='Listes!$C$2:$C$13', LR=`Listes!$D$2:$D$${1+prods.length}`;
+    const DC=c=>`'Données'!$${c}$${d1}:$${c}$${dN}`;
+    const SUMD=(c,cell)=>`SUMIFS(${DC(c)},${DC('A')},$B$4,${DC('D')},$B$5,${DC('E')},${cell})`;
+    // --- Analyse
+    const lastM=year===now.getFullYear()?String(now.getMonth()+1).padStart(2,'0'):'12';
     const A=[];
     A.push([{v:'Analyse d\'un produit',s:'title'}]);
-    A.push([{v:'Choisissez le produit, la période (24 mois maximum) et les courbes à afficher dans les cases jaunes : le tableau et les graphiques se mettent à jour.',s:'sub'}]);
+    A.push([{v:'Choisissez dans les cases jaunes le produit, l\'année, les mois (01 à 12) et les courbes à afficher. Les chiffres viennent de la feuille « Données » (modifiable).',s:'sub'}]);
     A.push([]);
     A.push([{v:'Produit',s:'section'},{v:best||(prods[0]?keyOf(prods[0]):''),s:'input'}]);
-    A.push([{v:'Du (mois)',s:'section'},{v:yStartKey,s:'input'}]);
-    A.push([{v:'Au (mois)',s:'section'},{v:yEndKey,s:'input'}]);
+    A.push([{v:'Année',s:'section'},{v:year,s:'inputInt'}]);
+    A.push([{v:'Du mois (01-12)',s:'section'},{v:'01',s:'input'}]);
+    A.push([{v:'Au mois (01-12)',s:'section'},{v:lastM,s:'input'}]);
     A.push([]);
     A.push([{v:'Afficher l\'utilisation',s:'section'},{v:'Oui',s:'input'}]);
     A.push([{v:'Afficher les commandes',s:'section'},{v:'Oui',s:'input'}]);
     A.push([{v:'Afficher le stock',s:'section'},{v:'Oui',s:'input'}]);
+    A.push([{v:'Unité',s:'section'},{f:`IFERROR(INDEX(${DC('C')},MATCH($B$4,${DC('A')},0)),"")`,s:'txt'}]);
     A.push([{v:'Prix de référence (1re livraison)',s:'section'},{f:`IFERROR(IF(INDEX(${LR},MATCH($B$4,${LP},0))=0,"",INDEX(${LR},MATCH($B$4,${LP},0))),"")`,s:'dec'}]);
     A.push([]);
-    A.push([{v:'Mois',s:'head'},{v:'Utilisé',s:'head'},{v:'Commandes',s:'head'},{v:'Stock fin de mois',s:'head'},{v:'Prix (€)',s:'head'},{v:'Évolution / réf.',s:'head'},{v:'',s:''},{v:'(graph) mois',s:'head'},{v:'Utilisation',s:'head'},{v:'Commandes',s:'head'},{v:'Stock',s:'head'},{v:'Prix (€)',s:'head'},{v:'Évolution',s:'head'}]);
-    for(let k=0;k<N;k++){
-      const r=r0+k;
-      const mk=`IFERROR(IF(MATCH($B$5,${LM},0)+${k}>MATCH($B$6,${LM},0),"",INDEX(${LM},MATCH($B$5,${LM},0)+${k})),"")`;
-      const SUM=(col)=>`IF($A${r}="","",SUMIFS(${col},${DP},$B$4,${DM},$A${r}))`;
-      A.push([{f:mk,s:'txt'},{f:SUM(DU),s:'dec1'},{f:SUM(DL),s:'dec1'},{f:SUM(DS),s:'dec1'},
-        {f:`IF($A${r}="","",IF(SUMIFS(${DX},${DP},$B$4,${DM},$A${r})=0,"",SUMIFS(${DX},${DP},$B$4,${DM},$A${r})))`,s:'dec'},
-        {f:`IF(OR(E${r}="",$B$11=""),"",E${r}/$B$11-1)`,s:'pct'},'',
-        {f:`A${r}`,s:'txt'},{f:`IF(OR($A${r}="",$B$8<>"Oui"),NA(),B${r})`,s:'dec1'},{f:`IF(OR($A${r}="",$B$9<>"Oui"),NA(),C${r})`,s:'dec1'},{f:`IF(OR($A${r}="",$B$10<>"Oui"),NA(),D${r})`,s:'dec1'},
-        {f:`IF(E${r}="",NA(),E${r})`,s:'dec'},{f:`IF(F${r}="",NA(),F${r})`,s:'pct'}]);
-    }
-    const rE=r0+N-1;
-    A.push([{v:'TOTAL',s:'total'},{f:`SUM(B${r0}:B${rE})`,s:'totalDec'},{f:`SUM(C${r0}:C${rE})`,s:'totalDec'},{v:'',s:'total'},{v:'',s:'total'},{v:'',s:'total'}]);
-    const AN='Analyse', cat=`'${AN}'!$H$${r0}:$H$${rE}`, col=c=>`'${AN}'!$${c}$${r0}:$${c}$${rE}`;
-    sheets.push({name:AN,rows:A,cols:[30,22,12,16,12,14,3,12,11,11,11,11,11],hiddenCols:[7,8,9,10,11,12],portrait:true,
-      validations:[{sqref:'B4',list:LP},{sqref:'B5 B6',list:LM},{sqref:'B8:B10',list:'Listes!$D$2:$D$3'}],
+    // Tableau horizontal : mois en colonnes (B..M), à partir du mois "Du"
+    const HR=15; const MC=k=>CL(1+k); // colonnes B..M
+    A.push([{v:'Mois',s:'head'},...MM.map((_,k)=>({f:`IFERROR(IF(VALUE($B$6)+${k}>VALUE($B$7),"",TEXT(VALUE($B$6)+${k},"00")),"")`,s:'head'})),{v:'Total',s:'head'}]);
+    const line=(label,col,st,total)=>{const r=A.length+1;A.push([{v:label,s:'section'},...MM.map((_,k)=>({f:`IF(${MC(k)}$${HR}="","",${SUMD(col,MC(k)+'$'+HR)})`,s:st})),total==='sum'?{f:`SUM(B${r}:M${r})`,s:'totalDec'}:{v:'',s:'total'}]);return r;};
+    const rU=line('Utilisé','F','dec1','sum'), rUC=line('Coût utilisé (€)','J','dec','sum');
+    const rC=line('Commandes','G','dec1','sum'), rCC=line('Coût commandes (€)','K','dec','sum');
+    const rS=line('Stock fin de mois','H','dec1',''), rSV=line('Valeur stock (€)','L','dec','');
+    const rP=A.length+1;
+    A.push([{v:'Prix (€)',s:'section'},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(${c}$${HR}="","",IF(${SUMD('I',c+'$'+HR)}=0,"",${SUMD('I',c+'$'+HR)}))`,s:'dec'};}),{v:'',s:'total'}]);
+    const rE=A.length+1;
+    A.push([{v:'Évolution / réf.',s:'section'},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(OR(${c}${rP}="",$B$13=""),"",${c}${rP}/$B$13-1)`,s:'pct'};}),{v:'',s:'total'}]);
+    // Lignes masquées qui alimentent les graphiques (#N/A = point non tracé)
+    A.push([]);
+    const gRow=A.length+1, NAif=(cond,ref)=>`IF(${cond},NA(),${ref})`;
+    A.push([{v:'(graph) mois',s:'txt'},...MM.map((_,k)=>({f:`${MC(k)}$${HR}`,s:'txt'}))]);
+    const gU=A.length+1; A.push([{v:'(graph) utilisation',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:NAif(`OR(${c}$${HR}="",$B$9<>"Oui")`,`${c}${rU}`),s:'dec1'};})]);
+    const gC=A.length+1; A.push([{v:'(graph) commandes',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:NAif(`OR(${c}$${HR}="",$B$10<>"Oui")`,`${c}${rC}`),s:'dec1'};})]);
+    const gS=A.length+1; A.push([{v:'(graph) stock',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:NAif(`OR(${c}$${HR}="",$B$11<>"Oui")`,`${c}${rS}`),s:'dec1'};})]);
+    const gP=A.length+1; A.push([{v:'(graph) prix',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:NAif(`${c}${rP}=""`,`${c}${rP}`),s:'dec'};})]);
+    const gE=A.length+1; A.push([{v:'(graph) évolution',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:NAif(`${c}${rE}=""`,`${c}${rE}`),s:'pct'};})]);
+    const AN='Analyse', rowRef=r=>`'${AN}'!$B$${r}:$M$${r}`, cat=`'${AN}'!$B$${HR}:$M$${HR}`, top0=gE+1;
+    sheets.push({name:AN,rows:A,cols:[30,...MM.map(()=>10),12],hiddenRows:[gRow,gU,gC,gS,gP,gE],portrait:false,
+      validations:[{sqref:'B4',list:LP},{sqref:'B5',list:LY},{sqref:'B6:B7',list:LM},{sqref:'B9:B11',list:'Listes!$E$2:$E$3'}],
       charts:[
-        {title:'Utilisation, commandes et stock',from:[0,rE+3],to:[6,rE+23],cat,series:[{name:'Utilisation',ref:col('I'),color:'DC2626'},{name:'Commandes',ref:col('J'),color:'16A34A'},{name:'Stock',ref:col('K'),color:'2563EB'}]},
-        {title:'Prix en vigueur (€)',from:[0,rE+24],to:[6,rE+41],cat,yFmt:'#,##0.00 "€"',series:[{name:'Prix (€)',ref:col('L'),color:'7C3AED'}]},
-        {title:'Évolution du prix par rapport à la 1re livraison',from:[0,rE+42],to:[6,rE+59],cat,yFmt:'+0%;-0%;0%',series:[{name:'Évolution',ref:col('M'),color:'EA580C'}]}
+        {title:'Utilisation, commandes et stock',from:[0,top0],to:[7,top0+20],cat,series:[{name:'Utilisation',ref:rowRef(gU),color:'DC2626'},{name:'Commandes',ref:rowRef(gC),color:'16A34A'},{name:'Stock',ref:rowRef(gS),color:'2563EB'}]},
+        {title:'Prix en vigueur (€)',from:[7,top0],to:[14,top0+20],cat,yFmt:'#,##0.00 "€"',series:[{name:'Prix (€)',ref:rowRef(gP),color:'7C3AED'}]},
+        {title:'Évolution du prix par rapport à la 1re livraison',from:[0,top0+21],to:[7,top0+40],cat,yFmt:'+0%;-0%;0%',series:[{name:'Évolution',ref:rowRef(gE),color:'EA580C'}]}
       ]});
   }
   downloadBlob(buildXlsx(sheets),`rapport_annuel_stockzone_${year}.xlsx`);
