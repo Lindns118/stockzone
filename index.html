@@ -5299,7 +5299,7 @@ function buildXlsx(sheets){
       x+='</row>';
     });
     x+='</sheetData>';
-    if(sh.filter) x+=`<autoFilter ref="A${sh.filter.row}:${colL(sh.filter.cols-1)}${sh.filter.row}"/>`;
+    if(sh.filter) x+=`<autoFilter ref="A${sh.filter.row}:${colL(sh.filter.cols-1)}${sh.filter.lastRow||sh.filter.row}"/>`;
     if(sh.validations&&sh.validations.length) x+=`<dataValidations count="${sh.validations.length}">`+sh.validations.map(v=>`<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${v.sqref}"><formula1>${esc(v.list)}</formula1></dataValidation>`).join('')+'</dataValidations>';
     x+='<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="'+(sh.portrait?'portrait':'landscape')+'" fitToWidth="1" fitToHeight="0"/>';
     if(sh.charts&&sh.charts.length) x+='<drawing r:id="rId1"/>';
@@ -5334,7 +5334,7 @@ function buildXlsx(sheets){
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
     {name:'_rels/.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
-    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}"${sh.hidden?' state="hidden"':''} r:id="rId${i+1}"/>`).join('')+'</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'},
+    {name:'xl/workbook.xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((sh,i)=>`<sheet name="${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31))}" sheetId="${i+1}"${sh.hidden?' state="hidden"':''} r:id="rId${i+1}"/>`).join('')+'</sheets>'+(()=>{const dn=sheets.map((sh,i)=>sh.filter&&sh.filter.lastRow?`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${esc(sh.name.replace(/[\\\/?*\[\]:]/g,'').slice(0,31)).replace(/'/g,"''")}'!$A$${sh.filter.row}:$${colL(sh.filter.cols-1)}$${sh.filter.lastRow}</definedName>`:'').join('');return dn?`<definedNames>${dn}</definedNames>`:'';})()+'<calcPr calcId="0" fullCalcOnLoad="1"/></workbook>'},
     {name:'xl/_rels/workbook.xml.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
     {name:'xl/styles.xml',data:styles},
     ...sheets.map((sh,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(sh)}))
@@ -5398,13 +5398,17 @@ function exportConsoXLSX() {
       {v:r2x(it.perDay),s:'dec'},{v:r2x(it.perDay*30.44,1),s:'dec1'},it.left===''?{v:'',s:'int'}:{v:it.left,s:'int'},
       pr?{v:pr.prix,s:'dec'}:{v:'—',s:'warn'},pr?pr.devise:'',m(Math.max(0,it.p.qty)),livPriced?{v:r2x(costLiv),s:'dec'}:{v:'',s:'dec'},m(it.totCons)]);
     });
+    const rsN=rows.length;
+    {
+      // Totaux sous le tableau : SOUS.TOTAL ne compte que les lignes affichées par le filtre
+      const one=devs.size===1, ST=(c,st)=>({f:`SUBTOTAL(109,${c}5:${c}${rsN})`,s:st});
+      const t=c=>anyPrice&&one?ST(c,'totalDec'):{v:'',s:'total'};
+      rows.push([{v:'TOTAL',s:'total'},{f:`SUBTOTAL(103,A5:A${rsN})&" produits"`,s:'total'},{v:'',s:'total'},{v:'',s:'total'},ST('E','totalInt'),ST('F','totalInt'),ST('G','totalInt'),...Array(5).fill({v:'',s:'total'}),{v:anyPrice?(one?[...devs][0]:'devises mixtes'):'',s:'total'},t('N'),t('O'),t('P')]);
+    }
     if(anyPrice){
-      const one=devs.size===1;
-      const t=k=>one?{v:r2x(sums[k]||0),s:'totalDec'}:{v:'',s:'total'};
-      rows.push([{v:'TOTAL',s:'total'},...Array(10).fill({v:'',s:'total'}),{v:'',s:'total'},{v:one?[...devs][0]:'devises mixtes',s:'total'},t('val'),t('liv'),t('cons')]);
       if(items.some(it=>!getProductPrice(it.p))) rows.push([{v:'— = pas de prix renseigné (fiche produit → ⚙️ Options) : non compté dans le total',s:'sub'}]);
     }
-    sheets.push({name:'Résumé',rows,cols:[28,16,14,10,13,13,15,14,12,12,15,13,8,15,13,15],freeze:4,filter:{row:4,cols:16}});
+    sheets.push({name:'Résumé',rows,cols:[28,16,14,10,13,13,15,14,12,12,15,13,8,15,13,15],freeze:4,filter:{row:4,cols:16,lastRow:rsN}});
   }
   // 2. Par période
   if(periods.length){
@@ -5431,9 +5435,9 @@ function exportConsoXLSX() {
       h.sizes?Object.entries(h.sizes).map(([sz,q])=>sz+' : '+q).join('  /  '):(it.p.sized?{v:'non détaillé',s:'warn'}:''),h.fournisseur||h.notes||'',
       {v:u,s:'dec'},{v:u?r2x(u*h.qty):'',s:'dec'},dv]);}));
     if(!n) rows.push(['Aucune livraison sur la période']);
-    const tk=Object.keys(tot);
-    if(tk.length) rows.push([{v:'TOTAL',s:'total'},...Array(6).fill({v:'',s:'total'}),{v:tk.length===1?r2x(tot[tk[0]]):'',s:'totalDec'},{v:tk.length===1?tk[0]:'devises mixtes',s:'total'}]);
-    sheets.push({name:'Livraisons',rows,cols:[28,12,11,10,30,22,13,13,8],freeze:4,filter:n?{row:4,cols:9}:null});
+    const tk=Object.keys(tot), rlN=rows.length;
+    if(n) rows.push([{v:'TOTAL',s:'total'},{f:`SUBTOTAL(103,A5:A${rlN})&" livraisons"`,s:'total'},...Array(5).fill({v:'',s:'total'}),tk.length===1?{f:`SUBTOTAL(109,H5:H${rlN})`,s:'totalDec'}:{v:'',s:'total'},{v:tk.length===1?tk[0]:tk.length?'devises mixtes':'',s:'total'}]);
+    sheets.push({name:'Livraisons',rows,cols:[28,12,11,10,30,22,13,13,8],freeze:4,filter:n?{row:4,cols:9,lastRow:rlN}:null});
   }
   // 4. Entre inventaires
   {
@@ -5746,12 +5750,13 @@ function exportAnnualXLSX(year){
       tot.liv+=livQ; tot.livE+=livE; tot.use+=mu.total; tot.useE+=useE; tot.val+=val||0; for(let mo=1;mo<=12;mo++) tot.m[mo]+=mu.months[mo];
     });
     const r1=5, rN=rows.length, rT=rows.length+1;
-    const SUMF=(c,v)=>({f:rN>=r1?`SUM(${c}${r1}:${c}${rN})`:'0',v:R(v),s:'totalDec'});
-    rows.push([{v:'TOTAL',s:'total'},{v:`${z.products.length} produits`,s:'total'},{v:'',s:'total'},{v:'',s:'total'},{v:R(tot.liv),s:'totalInt'},SUMF('F',tot.livE),{v:R(tot.use,1),s:'totalDec'},SUMF('H',tot.useE),
-      ...tot.m.slice(1).map(v=>({v:R(v,1),s:'totalDec'})),{v:'',s:'total'},{v:'',s:'total'},SUMF('W',tot.val),{v:'',s:'total'}]);
+    // SOUS.TOTAL : le total suit le filtre (seules les lignes affichées sont additionnées)
+    const SUMF=(c,st)=>({f:rN>=r1?`SUBTOTAL(109,${c}${r1}:${c}${rN})`:'0',s:st||'totalDec'});
+    rows.push([{v:'TOTAL',s:'total'},{f:rN>=r1?`SUBTOTAL(103,B${r1}:B${rN})&" produits"`:'"0 produits"',s:'total'},{v:'',s:'total'},{v:'',s:'total'},SUMF('E','totalInt'),SUMF('F'),SUMF('G'),SUMF('H'),
+      ...MN.map((_,i)=>SUMF(CL(8+i))),{v:'',s:'total'},{v:'',s:'total'},SUMF('W'),{v:'',s:'total'}]);
     rows.push([{v:'Quantités additionnées toutes unités confondues. Utilisé (€) : prix en vigueur à la fin de chaque mois. Livré (€) : prix de la livraison, sinon prix en vigueur à sa date.',s:'sub'}]);
     if(noPrice) rows.push([{v:NOTE_IN,s:'warn'}]);
-    zoneSheets.push({name:z.name,rows,cols:[16,28,9,11,10,11,11,11,...MN.map(()=>7),10,10,12,26],freeze:4,filter:{row:4,cols:24}});
+    zoneSheets.push({name:z.name,rows,cols:[16,28,9,11,10,11,11,11,...MN.map(()=>7),10,10,12,26],freeze:4,filter:{row:4,cols:24,lastRow:Math.max(rN,4)}});
     summary.push({z,n:z.products.length,livE:tot.livE,useE:tot.useE,val:tot.val,noPrice,sheet:z.name,rT,r1,rN});
   });
   // Résumé
@@ -5761,7 +5766,7 @@ function exportAnnualXLSX(year){
     const s1=rows.length+1;
     summary.forEach(x=>rows.push([`${x.z.icon||''} ${x.z.name}`.trim(),{v:x.n,s:'int'},
       x.rN>=x.r1?{f:`COUNTBLANK(${REF(x.sheet,'D'+x.r1+':D'+x.rN)})`,v:x.noPrice,s:'int'}:{v:0,s:'int'},
-      {f:REF(x.sheet,'F'+x.rT),v:R(x.livE),s:'dec'},{f:REF(x.sheet,'H'+x.rT),v:R(x.useE),s:'dec'},{f:REF(x.sheet,'W'+x.rT),v:R(x.val),s:'dec'}]));
+      ...['F','H','W'].map(c=>x.rN>=x.r1?{f:`SUM(${REF(x.sheet,c+x.r1+':'+c+x.rN)})`,s:'dec'}:{v:0,s:'dec'})]));
     const sN=rows.length;
     const t=k=>R(summary.reduce((a,x)=>a+(x[k]||0),0));
     const ST_=(c,k,st)=>({f:`SUM(${c}${s1}:${c}${sN})`,v:t(k),s:st});
@@ -5800,10 +5805,11 @@ function exportAnnualXLSX(year){
     }));
     if(!n) rows.push(['Aucun prix enregistré']);
     else {
-      rows.push([{v:'MOYENNE',s:'total'},{v:`${n} produits`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{v:nA?Math.round(sumA/nA*10000)/10000:'',s:'totalPct'},{v:nL?Math.round(sumL/nL*10000)/10000:'',s:'totalPct'}]);
+      const reN=rows.length;
+      rows.push([{v:'MOYENNE',s:'total'},{f:`SUBTOTAL(103,B5:B${reN})&" produits"`,s:'total'},...new Array(6).fill({v:'',s:'total'}),{f:`IFERROR(SUBTOTAL(101,I5:I${reN}),"")`,s:'totalPct'},{f:`IFERROR(SUBTOTAL(101,J5:J${reN}),"")`,s:'totalPct'}]);
       rows.push([{v:'Prix de référence : prix de la 1re livraison avec prix (à défaut, 1er prix enregistré). Prix moyen : moyenne des prix payés sur les livraisons de l\'année pondérée par les quantités, sinon moyenne des prix en vigueur à chaque fin de mois.'+(noPrice?` ${noPrice} produit(s) sans prix non listé(s).`:''),s:'sub'}]);
     }
-    sheets.push({name:'Évolution des prix',rows,cols:[14,28,9,11,15,15,24,13,16,16],freeze:4,filter:n?{row:4,cols:10}:null});
+    sheets.push({name:'Évolution des prix',rows,cols:[14,28,9,11,15,15,24,13,16,16],freeze:4,filter:n?{row:4,cols:10,lastRow:4+n}:null});
   }
   // Vêtements distribués par taille
   {
@@ -5864,11 +5870,12 @@ function exportAnnualXLSX(year){
     });
     if(!n) rows.push(['Aucune livraison cette année']);
     else {
-      rows.push([{v:'TOTAL',s:'total'},...(withZone?[{v:`${n} livraisons`,s:'total'}]:[]),...new Array(withZone?6:6).fill({v:'',s:'total'}).slice(0,head.length-3-(withZone?1:0)),{f:`SUM(${cM}5:${cM}${rows.length})`,s:'totalDec'},{v:'',s:'total'}]);
-      if(!withZone) rows[rows.length-1][1]={v:`${n} livraisons`,s:'total'};
+      const rlN=rows.length, cPr=withZone?'B':'A';
+      rows.push([{v:'TOTAL',s:'total'},...new Array(head.length-3).fill({v:'',s:'total'}),{f:`SUBTOTAL(109,${cM}5:${cM}${rlN})`,s:'totalDec'},{v:'',s:'total'}]);
+      rows[rows.length-1][1]={f:`SUBTOTAL(103,${cPr}5:${cPr}${rlN})&" livraisons"`,s:'total'};
       if(missing) rows.push([{v:NOTE_IN,s:'warn'}]);
     }
-    sheets.push({name,rows,cols:[...(withZone?[14]:[]),28,12,10,9,26,20,13,13,16],freeze:4,filter:n?{row:4,cols:head.length}:null});
+    sheets.push({name,rows,cols:[...(withZone?[14]:[]),28,12,10,9,26,20,13,13,16],freeze:4,filter:n?{row:4,cols:head.length,lastRow:4+n}:null});
   };
   livSheet('Livraisons (toutes)','Livraisons de l\'année — toutes les zones',zones,true);
   zones.forEach(([k,z])=>livSheet(('Livraisons '+z.name).slice(0,31),`${z.icon||''} Livraisons de l'année — ${z.name}`.trim(),[[k,z]],false));
@@ -5909,7 +5916,7 @@ function exportAnnualXLSX(year){
       if(tot>bestUse){bestUse=tot;best=key;}
     });
     const d1=5, dN=dRows.length;
-    sheets.push({name:'Données',rows:dRows,cols:[28,14,10,8,7,11,14,14,14,14,16,14],freeze:4,filter:{row:4,cols:12}});
+    sheets.push({name:'Données',rows:dRows,cols:[28,14,10,8,7,11,14,14,14,14,16,14],freeze:4,filter:{row:4,cols:12,lastRow:Math.max(dN,4)}});
     // --- Listes (masquée)
     const lRows=[[{v:'Produit',s:'head'},{v:'Année',s:'head'},{v:'Mois',s:'head'},{v:'Prix de référence (€)',s:'head'},{v:'Choix',s:'head'}]];
     const nL=Math.max(prods.length,years.length,12,2);
