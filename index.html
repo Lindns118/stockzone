@@ -808,6 +808,33 @@ table.inv-tbl input.sz-inp:focus{border-color:var(--blue);background:#fff}
         <div id="ps-sizes-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
       </div>
       <button class="btn-primary" onclick="saveParams()">💾 Sauvegarder</button>
+      <!-- Changer d'unité (convertit tout l'historique) -->
+      <button class="btn-secondary" style="margin-top:9px;width:100%" onclick="cuToggle()">🔁 Changer d'unité (convertir tout l'historique)</button>
+      <div id="cu-panel" style="display:none;background:var(--gray);border-radius:10px;padding:10px;margin-top:9px">
+        <div style="font-size:12px;color:var(--text2);margin-bottom:8px">Les quantités sont multipliées et les prix divisés : les montants en €, la consommation et l'évolution des prix restent justes.</div>
+        <label class="fl">Nouvelle unité</label>
+        <input type="text" id="cu-unit" class="fi" list="cu-unit-dl" maxlength="30" style="margin-bottom:9px" placeholder="ex: packs" oninput="cuPreview()">
+        <datalist id="cu-unit-dl"></datalist>
+        <label class="fl">Combien dans 1 <span id="cu-old-unit"></span> ?</label>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px">
+          <span style="font-size:13px;white-space:nowrap">1 <span id="cu-old-unit2"></span> =</span>
+          <input type="number" id="cu-factor" class="fi fi-sm" min="0" step="any" inputmode="decimal" placeholder="ex: 66" style="flex:1" oninput="cuPreview()">
+          <span id="cu-new-unit-lbl" style="font-size:13px;white-space:nowrap"></span>
+        </div>
+        <label class="fl">Conversion affichée après le changement <span style="font-size:11px;color:var(--text2);font-weight:400">(à vérifier)</span></label>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <span style="font-size:13px;white-space:nowrap">1 <span class="cu-nu"></span> =</span>
+          <input type="number" id="cu-pack-qty" class="fi fi-sm" min="0" step="any" style="flex:1" oninput="cuPreview()">
+          <span style="font-size:13px;white-space:nowrap" id="cu-pack-unit-lbl">unités</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px">
+          <span style="font-size:13px;white-space:nowrap">1 palette =</span>
+          <input type="number" id="cu-palette-qty" class="fi fi-sm" min="0" step="any" style="flex:1" oninput="cuPreview()">
+          <span style="font-size:13px;white-space:nowrap" class="cu-nu"></span>
+        </div>
+        <div id="cu-preview" style="font-size:12px;line-height:1.6;margin-bottom:9px"></div>
+        <button class="btn-primary" onclick="cuApply()">🔁 Convertir</button>
+      </div>
       <button class="btn-danger" style="margin-top:9px" onclick="confirmDeleteProduct()">🗑 Supprimer ce produit</button>
     </div>
   </div>
@@ -2668,6 +2695,7 @@ function openDetail(id) {
   if(paletteQtyEl) paletteQtyEl.value = found.p.paletteQty || '';
   const paletteUnitEl = document.getElementById('ps-palette-unit');
   if(paletteUnitEl) paletteUnitEl.value = found.p.paletteUnit || '';
+  const _cuPanel=document.getElementById('cu-panel'); if(_cuPanel) _cuPanel.style.display='none';
   // Prefill fournisseur fields — reset to tab 1
   _supIdx = 0;
   document.querySelectorAll('.sup-tab-btn').forEach((b,i)=>b.classList.toggle('sta',i===0));
@@ -2718,6 +2746,105 @@ function updatePdConv(p){
   const pr=getProductPrice(p);
   if(pr) lines.push(`💶 ${fmtMoney(p.qty*pr.prix,pr.devise)}`);
   convEl.textContent=lines.join(' · ');
+}
+// ===== CHANGER D'UNITÉ (convertit quantités ×f et prix ÷f, montants inchangés) =====
+const _cuQ=v=>Math.round(v*1e4)/1e4, _cuP=v=>Math.round(v*1e6)/1e6;
+function cuToggle(){
+  const el=document.getElementById('cu-panel'); if(!el||!currentProduct) return;
+  const open=el.style.display==='none';
+  el.style.display=open?'block':'none';
+  if(!open) return;
+  const p=currentProduct;
+  document.getElementById('cu-old-unit').textContent=p.unit;
+  document.getElementById('cu-old-unit2').textContent=p.unit;
+  document.getElementById('cu-unit-dl').innerHTML=(S.units||DEFAULT_UNITS).filter(u=>u!==p.unit).map(u=>`<option value="${esc(u)}">`).join('');
+  document.getElementById('cu-unit').value='';
+  document.getElementById('cu-factor').value='';
+  document.getElementById('cu-pack-unit-lbl').textContent=p.packUnit||'unités';
+  cuPreview();
+}
+function cuPrefillConv(){
+  const p=currentProduct, f=parseFloat(document.getElementById('cu-factor').value)||0;
+  const pk=document.getElementById('cu-pack-qty'), pl=document.getElementById('cu-palette-qty');
+  if(!(f>0)){pk.value=p.packQty||'';pl.value=p.paletteQty||'';return;}
+  const _pk=p.packQty?_cuQ(p.packQty/f):0;
+  pk.value=_pk>=1?_pk:'';   // < 1 : probablement plus valable → à remplir
+  // l'ancienne unité était la palette → 1 palette = f nouvelles unités
+  pl.value=/palette/i.test(p.unit)?f:(p.paletteQty?_cuQ(p.paletteQty*f):'');
+}
+let _cuLastF=null;
+function cuPreview(){
+  const p=currentProduct, box=document.getElementById('cu-preview'); if(!p||!box) return;
+  const nu=(document.getElementById('cu-unit').value||'').trim();
+  const f=parseFloat(document.getElementById('cu-factor').value)||0;
+  if(f!==_cuLastF){_cuLastF=f;cuPrefillConv();}
+  document.getElementById('cu-new-unit-lbl').textContent=nu||'…';
+  document.querySelectorAll('.cu-nu').forEach(e=>e.textContent=nu||'…');
+  if(!nu||!(f>0)){box.innerHTML='<span style="color:var(--text2)">Remplis la nouvelle unité et le nombre pour voir l\'aperçu.</span>';return;}
+  const pr=getProductPrice(p);
+  const livs=(p.history||[]).filter(h=>h.type==='livraison').sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const last=livs[livs.length-1];
+  const nCmd=(S.livraisonsEnCours||[]).filter(c=>c.pid===p.id).length;
+  const nPret=(S.prets||[]).filter(x=>String(x.produit||'').toLowerCase()===p.name.toLowerCase()).length;
+  const row=(l,a,b)=>`<tr><td style="padding:2px 6px 2px 0;color:var(--text2)">${l}</td><td style="padding:2px 6px">${a}</td><td style="padding:2px 0">→ <b>${b}</b></td></tr>`;
+  let h='<table style="border-collapse:collapse;width:100%">';
+  h+=row('Stock',`${p.qty} ${esc(p.unit)}`,`${_cuQ(p.qty*f)} ${esc(nu)}`);
+  if(p.seuil) h+=row('Seuil',`${p.seuil}`,`${_cuQ(p.seuil*f)}`);
+  if(pr) h+=row('Prix',`${fmtMoney(pr.prix,pr.devise)}/${esc(p.unit)}`,`${fmtMoney(pr.prix/f,pr.devise)}/${esc(nu)}`);
+  if(pr) h+=row('Valeur stock',fmtMoney(p.qty*pr.prix,pr.devise),fmtMoney(p.qty*pr.prix,pr.devise)+' (=)');
+  if(last){
+    h+=row('Dern. livraison',`+${last.qty}${last.prix>0?' à '+fmtMoney(last.prix,last.devise):''}`,`+${_cuQ(last.qty*f)}${last.prix>0?' à '+fmtMoney(last.prix/f,last.devise):''}`);
+    if(last.prix>0) h+=row('Montant',fmtMoney(last.qty*last.prix,last.devise),fmtMoney(last.qty*last.prix,last.devise)+' (=)');
+  }
+  h+='</table>';
+  h+=`<div style="color:var(--text2);margin-top:4px">Converti aussi : ${(p.history||[]).length} lignes d'historique, ${(p.prixHist||[]).length} prix datés${nCmd?`, ${nCmd} commande(s) en cours`:''}${nPret?`, ${nPret} prêt(s)/vente(s)`:''}.</div>`;
+  box.innerHTML=h;
+}
+function convertProductUnit(p,f,nu,conv){
+  const q=v=>typeof v==='number'&&isFinite(v)?_cuQ(v*f):v, pp=v=>typeof v==='number'&&v>0?_cuP(v/f):v;
+  const qObj=o=>{if(o&&typeof o==='object') Object.keys(o).forEach(k=>{o[k]=q(o[k]);});};
+  const oldUnit=p.unit;
+  ['qty','qtyInt','qtyExt','seuil'].forEach(k=>{if(p[k]!=null) p[k]=q(p[k]);});
+  qObj(p.sizes);
+  if(p.colors) qObj(p.colors);
+  (p.history||[]).forEach(h=>{
+    ['qty','qtyInt','qtyExt','horsStock'].forEach(k=>{if(h[k]!=null) h[k]=q(h[k]);});
+    qObj(h.sizes);
+    (h.absorbedFrom||[]).forEach(a=>{a.qty=q(a.qty);});
+    if(h.prix!=null) h.prix=pp(h.prix);
+  });
+  (p.prixHist||[]).forEach(x=>{x.prix=pp(x.prix);});
+  if(p.supplier&&p.supplier.prix) p.supplier.prix=pp(p.supplier.prix);
+  (p.suppliers||[]).forEach(s=>{if(s&&s.prix) s.prix=pp(s.prix);});
+  (S.livraisonsEnCours||[]).filter(c=>c.pid===p.id).forEach(c=>{
+    c.qty=q(c.qty); if(c.qtyRecu!=null) c.qtyRecu=q(c.qtyRecu); qObj(c.sizes);
+    if(c.prix!=null) c.prix=pp(c.prix); c.unit=nu;
+  });
+  (S.prets||[]).filter(x=>String(x.produit||'').toLowerCase()===p.name.toLowerCase()).forEach(x=>{x.qty=q(x.qty);});
+  (S.attributions||[]).forEach(a=>[...(a.items||[]),...(a.pending||[])].forEach(it=>{if(it.productId===p.id&&it.qty!=null) it.qty=q(it.qty);}));
+  p.unit=nu;
+  if(conv){
+    if(conv.packQty>0) p.packQty=conv.packQty; else delete p.packQty;
+    if(conv.paletteQty>0){p.paletteQty=conv.paletteQty;p.paletteUnit=nu;} else delete p.paletteQty;
+  }
+  (p.unitChanges=p.unitChanges||[]).push({date:nowIso(),from:oldUnit,to:nu,factor:f});
+  if(!S.units) S.units=[...DEFAULT_UNITS];
+  if(!S.units.includes(nu)) S.units.push(nu);
+}
+async function cuApply(){
+  const p=currentProduct; if(!p) return;
+  const nu=(document.getElementById('cu-unit').value||'').trim();
+  const f=parseFloat(document.getElementById('cu-factor').value)||0;
+  if(!nu){toast('⚠ Indique la nouvelle unité','error');return;}
+  if(!(f>0)||f===1){toast('⚠ Indique combien de '+nu+' dans 1 '+p.unit,'error');return;}
+  const conv={packQty:parseFloat(document.getElementById('cu-pack-qty').value)||0,paletteQty:parseFloat(document.getElementById('cu-palette-qty').value)||0};
+  const ok=await confirm2('🔁 Changer d\'unité',`${p.name} : 1 ${p.unit} = ${f} ${nu}.\nStock ${p.qty} ${p.unit} → ${_cuQ(p.qty*f)} ${nu}.\nToutes les quantités ×${f}, tous les prix ÷${f}. Les montants en € ne changent pas.`,'Convertir');
+  if(!ok) return;
+  convertProductUnit(p,f,nu,conv);
+  save();
+  switchZone(currentZone);
+  openDetail(p.id);
+  toast(`✅ ${p.name} converti en ${nu}`,'success');
 }
 // ===== ÉVOLUTION DES PRIX (fiche produit) =====
 let _priceCardOpen=false;
