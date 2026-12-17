@@ -832,6 +832,7 @@ table.inv-tbl input.sz-inp:focus{border-color:var(--blue);background:#fff}
           <input type="number" id="cu-palette-qty" class="fi fi-sm" min="0" step="any" style="flex:1" oninput="cuPreview()">
           <span style="font-size:13px;white-space:nowrap" class="cu-nu"></span>
         </div>
+        <div id="cu-lines"></div>
         <div id="cu-preview" style="font-size:12px;line-height:1.6;margin-bottom:9px"></div>
         <button class="btn-primary" onclick="cuApply()">🔁 Convertir</button>
       </div>
@@ -2748,13 +2749,18 @@ function updatePdConv(p){
   convEl.textContent=lines.join(' · ');
 }
 // ===== CHANGER D'UNITÉ (convertit quantités ×f et prix ÷f, montants inchangés) =====
+// Chaque ligne d'historique peut être corrigée à la main (_cuOv[id] = nouvelle quantité) :
+// le montant € de la ligne reste le même, le prix unitaire est recalculé.
 const _cuQ=v=>Math.round(v*1e4)/1e4, _cuP=v=>Math.round(v*1e6)/1e6;
+let _cuOv={};
+const _CU_TYPES={inventaire:'📋 Inventaire',inventaire_base:'📋 Inventaire',livraison:'🚚 Livraison',don:'🎁 Don',attribution:'🎁 Distribution',pret:'↗️ Prêt',emprunt:'↙️ Emprunt',retour_pret:'↩️ Retour prêt',retour_emprunt:'↩️ Retour emprunt',vente:'💰 Vente'};
 function cuToggle(){
   const el=document.getElementById('cu-panel'); if(!el||!currentProduct) return;
   const open=el.style.display==='none';
   el.style.display=open?'block':'none';
   if(!open) return;
   const p=currentProduct;
+  _cuOv={}; _cuLastF=null;
   document.getElementById('cu-old-unit').textContent=p.unit;
   document.getElementById('cu-old-unit2').textContent=p.unit;
   document.getElementById('cu-unit-dl').innerHTML=(S.units||DEFAULT_UNITS).filter(u=>u!==p.unit).map(u=>`<option value="${esc(u)}">`).join('');
@@ -2772,62 +2778,144 @@ function cuPrefillConv(){
   // l'ancienne unité était la palette → 1 palette = f nouvelles unités
   pl.value=/palette/i.test(p.unit)?f:(p.paletteQty?_cuQ(p.paletteQty*f):'');
 }
+// Liste des lignes d'historique, avec la valeur proposée (×f) modifiable
+function cuRenderLines(){
+  const p=currentProduct, box=document.getElementById('cu-lines'); if(!p||!box) return;
+  const f=parseFloat(document.getElementById('cu-factor').value)||0;
+  const nu=(document.getElementById('cu-unit').value||'').trim()||'…';
+  if(!(f>0)){box.innerHTML='';return;}
+  const hs=(p.history||[]).filter(h=>typeof h.qty==='number'&&h.id).slice().sort((a,b)=>new Date(b.date)-new Date(a.date));
+  if(!hs.length){box.innerHTML='';return;}
+  const nCh=Object.keys(_cuOv).length;
+  box.innerHTML=`<details open style="margin-bottom:9px"><summary style="font-size:13px;font-weight:600;cursor:pointer;padding:4px 0">✏️ Chaque ligne doit-elle être convertie ×${f} ? Vérifie (${hs.length} lignes)<span id="cu-lines-cnt" style="color:#b45309">${nCh?` — ${nCh} modifiée(s)`:''}</span></summary>
+   <div style="font-size:11px;color:var(--text2);margin:4px 0 6px">Chaque ligne est convertie ×${f}. Si une ligne était déjà encodée autrement (ex. 1,5 = 15 ${esc(nu)}), corrige la valeur : le montant en € de la ligne ne change pas, son prix par ${esc(nu)} est recalculé.</div>
+   <div style="max-height:320px;overflow:auto;background:#fff;border-radius:8px;padding:4px 6px">${hs.map(h=>{
+     const auto=_cuQ(h.qty*f), v=_cuOv[h.id], cur=v!=null?v:auto, ch=v!=null&&Math.abs(v-auto)>1e-9;
+     const tot=h.prix>0?Math.abs(h.qty)*h.prix:0;
+     const info=tot?`${fmtMoney(tot,h.devise)} → <span class="cu-pu" data-tot="${tot}" data-dev="${h.devise||'EUR'}">${fmtMoney(cur?tot/Math.abs(cur):0,h.devise)}</span>/${esc(nu)}`:(h.person?esc(h.person):'');
+     return `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--gray2);${ch?'background:#fff7e0':''}">
+       <div style="flex:1;min-width:0;font-size:12px;line-height:1.3"><b>${String(h.date).slice(0,10).split('-').reverse().join('/')}</b> ${_CU_TYPES[h.type]||esc(h.type)}<br><span style="color:var(--text2)">${h.qty} ${esc(p.unit)}${info?' · '+info:''}</span></div>
+       <input type="number" step="any" inputmode="decimal" value="${cur}" data-id="${h.id}" data-auto="${auto}" class="fi fi-sm" style="width:84px;flex:none;${ch?'border-color:#d97706;font-weight:700':''}" onchange="cuSetLine(this)">
+     </div>`;}).join('')}</div>
+   <button class="btn-secondary" style="margin-top:6px;padding:8px;font-size:12px" onclick="_cuOv={};cuRenderLines();cuPreview(true)">↺ Remettre toutes les lignes à ×${f}</button>
+  </details>`;
+}
+function cuSetLine(inp){
+  const v=parseFloat(String(inp.value).replace(',','.'));
+  const auto=parseFloat(inp.dataset.auto);
+  if(!isFinite(v)||Math.abs(v-auto)<1e-9) delete _cuOv[inp.dataset.id]; else _cuOv[inp.dataset.id]=v;
+  const ch=_cuOv[inp.dataset.id]!=null;
+  inp.style.borderColor=ch?'#d97706':''; inp.style.fontWeight=ch?'700':'';
+  if(inp.parentElement) inp.parentElement.style.background=ch?'#fff7e0':'';
+  const pu=inp.parentElement&&inp.parentElement.querySelector('.cu-pu');
+  if(pu){const nv=isFinite(v)&&v?v:parseFloat(inp.dataset.auto);pu.textContent=fmtMoney(nv?parseFloat(pu.dataset.tot)/Math.abs(nv):0,pu.dataset.dev);}
+  const n=Object.keys(_cuOv).length, c=document.getElementById('cu-lines-cnt');
+  if(c) c.textContent=n?` — ${n} modifiée(s)`:'';
+  cuPreview(true);
+}
+// Stock après conversion = stock ×f + effet des lignes corrigées (le reste n'est pas recalculé)
+function _cuNewQty(p,f,ov){
+  if(!Object.keys(ov).length) return _cuQ(p.qty*f);
+  const sim=o=>{const c={history:JSON.parse(JSON.stringify(p.history||[]))};c.history.forEach(h=>{if(typeof h.qty==='number') h.qty=o[h.id]!=null?o[h.id]:h.qty*f;
+     if(h.horsStock&&o[h.id]!=null&&h.qty) h.horsStock=Math.min(h.horsStock*f,Math.abs(o[h.id]));});recalcQty(c);return c.qty;};
+  return _cuQ(Math.max(0,p.qty*f+sim(ov)-sim({})));
+}
 let _cuLastF=null;
-function cuPreview(){
+function cuPreview(keepLines){
   const p=currentProduct, box=document.getElementById('cu-preview'); if(!p||!box) return;
   const nu=(document.getElementById('cu-unit').value||'').trim();
   const f=parseFloat(document.getElementById('cu-factor').value)||0;
-  if(f!==_cuLastF){_cuLastF=f;cuPrefillConv();}
+  if(f!==_cuLastF){_cuLastF=f;_cuOv={};cuPrefillConv();cuRenderLines();}
+  else if(!keepLines) cuRenderLines();
   document.getElementById('cu-new-unit-lbl').textContent=nu||'…';
   document.querySelectorAll('.cu-nu').forEach(e=>e.textContent=nu||'…');
   if(!nu||!(f>0)){box.innerHTML='<span style="color:var(--text2)">Remplis la nouvelle unité et le nombre pour voir l\'aperçu.</span>';return;}
   const pr=getProductPrice(p);
   const livs=(p.history||[]).filter(h=>h.type==='livraison').sort((a,b)=>new Date(a.date)-new Date(b.date));
   const last=livs[livs.length-1];
+  const nq=_cuNewQty(p,f,_cuOv);
   const nCmd=(S.livraisonsEnCours||[]).filter(c=>c.pid===p.id).length;
   const nPret=(S.prets||[]).filter(x=>String(x.produit||'').toLowerCase()===p.name.toLowerCase()).length;
   const row=(l,a,b)=>`<tr><td style="padding:2px 6px 2px 0;color:var(--text2)">${l}</td><td style="padding:2px 6px">${a}</td><td style="padding:2px 0">→ <b>${b}</b></td></tr>`;
   let h='<table style="border-collapse:collapse;width:100%">';
-  h+=row('Stock',`${p.qty} ${esc(p.unit)}`,`${_cuQ(p.qty*f)} ${esc(nu)}`);
+  h+=row('Stock',`${p.qty} ${esc(p.unit)}`,`${nq} ${esc(nu)}`);
   if(p.seuil) h+=row('Seuil',`${p.seuil}`,`${_cuQ(p.seuil*f)}`);
-  if(pr) h+=row('Prix',`${fmtMoney(pr.prix,pr.devise)}/${esc(p.unit)}`,`${fmtMoney(pr.prix/f,pr.devise)}/${esc(nu)}`);
-  if(pr) h+=row('Valeur stock',fmtMoney(p.qty*pr.prix,pr.devise),fmtMoney(p.qty*pr.prix,pr.devise)+' (=)');
+  if(pr){const np=_cuNewPrice(p,f,_cuOv,pr.prix);
+    h+=row('Prix',`${fmtMoney(pr.prix,pr.devise)}/${esc(p.unit)}`,`${fmtMoney(np,pr.devise)}/${esc(nu)}`);
+    h+=row('Valeur stock',fmtMoney(p.qty*pr.prix,pr.devise),fmtMoney(nq*np,pr.devise));}
   if(last){
-    h+=row('Dern. livraison',`+${last.qty}${last.prix>0?' à '+fmtMoney(last.prix,last.devise):''}`,`+${_cuQ(last.qty*f)}${last.prix>0?' à '+fmtMoney(last.prix/f,last.devise):''}`);
+    const lq=_cuOv[last.id]!=null?_cuOv[last.id]:_cuQ(last.qty*f);
+    h+=row('Dern. livraison',`+${last.qty}${last.prix>0?' à '+fmtMoney(last.prix,last.devise):''}`,`+${lq}${last.prix>0&&lq?' à '+fmtMoney(last.qty*last.prix/lq,last.devise):''}`);
     if(last.prix>0) h+=row('Montant',fmtMoney(last.qty*last.prix,last.devise),fmtMoney(last.qty*last.prix,last.devise)+' (=)');
   }
   h+='</table>';
-  h+=`<div style="color:var(--text2);margin-top:4px">Converti aussi : ${(p.history||[]).length} lignes d'historique, ${(p.prixHist||[]).length} prix datés${nCmd?`, ${nCmd} commande(s) en cours`:''}${nPret?`, ${nPret} prêt(s)/vente(s)`:''}.</div>`;
+  const nCh=Object.keys(_cuOv).length;
+  if(nCh){
+    const hs=JSON.parse(JSON.stringify(p.history||[])).map(x=>{if(typeof x.qty==='number') x.qty=_cuOv[x.id]!=null?_cuOv[x.id]:x.qty*f; if(x.horsStock) x.horsStock*=f; return x;}).sort((a,b)=>new Date(a.date)-new Date(b.date));
+    const inv=hs.filter(x=>x.type==='inventaire'||x.type==='inventaire_base'), bad=[];
+    const fd=d=>String(d).slice(0,10).split('-').reverse().join('/');
+    for(let i=1;i<inv.length;i++){
+      const a=new Date(inv[i-1].date), b=new Date(inv[i].date);
+      const mid=hs.filter(x=>new Date(x.date)>a&&new Date(x.date)<=b);
+      const add=mid.filter(x=>(x.type==='livraison'&&!x.noStock)||['pret','emprunt','retour_pret','retour_emprunt','vente'].includes(x.type)).reduce((t,x)=>t+x.qty,0);
+      const hsIn=mid.filter(x=>x.type==='don').reduce((t,x)=>t+(x.horsStock||0),0);
+      const c=inv[i-1].qty+add-inv[i].qty+hsIn;
+      if(c<-0.01) bad.push(`${fd(inv[i-1].date)} → ${fd(inv[i].date)} : ${_cuQ(inv[i-1].qty)} + ${_cuQ(add)} reçus, mais ${_cuQ(inv[i].qty)} comptés`);
+    }
+    if(bad.length) h+=`<div style="background:#fff7e0;border-radius:8px;padding:6px 8px;margin-top:6px;color:#92400e">⚠ Avec ces corrections, le stock monte plus que les livraisons entre :<br>${bad.join('<br>')}<br>La consommation y sera 0. Vérifie aussi ces inventaires dans la liste.</div>`;
+  }
+  h+=`<div style="color:var(--text2);margin-top:4px">${nCh?`<b style="color:#b45309">${nCh} ligne(s) corrigée(s) à la main.</b> `:''}Converti aussi : ${(p.history||[]).length} lignes d'historique, ${(p.prixHist||[]).length} prix datés${nCmd?`, ${nCmd} commande(s) en cours`:''}${nPret?`, ${nPret} prêt(s)/vente(s)`:''}.</div>`;
   box.innerHTML=h;
 }
-function convertProductUnit(p,f,nu,conv){
+// Prix converti : s'il vient d'une livraison corrigée, on reprend le prix recalculé de cette livraison
+function _cuNewPrice(p,f,ov,old){
+  const d=(p.history||[]).filter(h=>h.type==='livraison'&&h.prix>0&&ov[h.id]&&Math.abs(h.prix-old)<1e-9).sort((a,b)=>new Date(b.date)-new Date(a.date))[0];
+  return d?_cuP(d.qty*d.prix/ov[d.id]):_cuP(old/f);
+}
+function convertProductUnit(p,f,nu,conv,ov){
+  ov=ov||{};
   const q=v=>typeof v==='number'&&isFinite(v)?_cuQ(v*f):v, pp=v=>typeof v==='number'&&v>0?_cuP(v/f):v;
-  const qObj=o=>{if(o&&typeof o==='object') Object.keys(o).forEach(k=>{o[k]=q(o[k]);});};
+  const qObj=(o,r)=>{if(o&&typeof o==='object') Object.keys(o).forEach(k=>{if(typeof o[k]==='number') o[k]=_cuQ(o[k]*(r!=null?r:f));});};
   const oldUnit=p.unit;
-  ['qty','qtyInt','qtyExt','seuil'].forEach(k=>{if(p[k]!=null) p[k]=q(p[k]);});
+  const newQty=_cuNewQty(p,f,ov);
+  // Prix datés / fournisseur : à calculer avant de toucher aux livraisons
+  const newPrice=old=>_cuNewPrice(p,f,ov,old);
+  (p.prixHist||[]).forEach(x=>{
+    const day=String(x.date).slice(0,10);
+    const d=(p.history||[]).find(h=>h.type==='livraison'&&ov[h.id]&&h.prix>0&&String(h.date).slice(0,10)===day&&Math.abs(h.prix-x.prix)<1e-9);
+    x.prix=d?_cuP(d.qty*d.prix/ov[d.id]):pp(x.prix);
+  });
+  if(p.supplier&&p.supplier.prix) p.supplier.prix=newPrice(p.supplier.prix);
+  (p.suppliers||[]).forEach(s=>{if(s&&s.prix) s.prix=newPrice(s.prix);});
+  ['qtyInt','qtyExt','seuil'].forEach(k=>{if(p[k]!=null) p[k]=q(p[k]);});
+  p.qty=newQty;
   qObj(p.sizes);
   if(p.colors) qObj(p.colors);
+  const manual=[];
   (p.history||[]).forEach(h=>{
-    ['qty','qtyInt','qtyExt','horsStock'].forEach(k=>{if(h[k]!=null) h[k]=q(h[k]);});
-    qObj(h.sizes);
-    (h.absorbedFrom||[]).forEach(a=>{a.qty=q(a.qty);});
-    if(h.prix!=null) h.prix=pp(h.prix);
+    const o=h.qty, man=ov[h.id]!=null&&typeof o==='number';
+    const r=man?(o?ov[h.id]/o:f):f;        // rapport appliqué aux détails de la ligne
+    if(man&&h.prix>0&&ov[h.id]) h.prix=_cuP(o*h.prix/ov[h.id]); else if(h.prix!=null) h.prix=pp(h.prix);
+    if(typeof h.qty==='number') h.qty=man?_cuQ(ov[h.id]):q(h.qty);
+    ['qtyInt','qtyExt','horsStock'].forEach(k=>{if(typeof h[k]==='number') h[k]=_cuQ(h[k]*r);});
+    if(h.horsStock&&typeof h.qty==='number') h.horsStock=Math.min(h.horsStock,Math.abs(h.qty));
+    qObj(h.sizes,r);
+    (h.absorbedFrom||[]).forEach(a=>{a.qty=_cuQ(a.qty*r);});
+    if(man){manual.push({id:h.id,from:o,to:h.qty});
+      if(h.pretId) (S.prets||[]).filter(x=>x.id===h.pretId).forEach(x=>{x._cuR=Math.abs(r);});}
   });
-  (p.prixHist||[]).forEach(x=>{x.prix=pp(x.prix);});
-  if(p.supplier&&p.supplier.prix) p.supplier.prix=pp(p.supplier.prix);
-  (p.suppliers||[]).forEach(s=>{if(s&&s.prix) s.prix=pp(s.prix);});
   (S.livraisonsEnCours||[]).filter(c=>c.pid===p.id).forEach(c=>{
     c.qty=q(c.qty); if(c.qtyRecu!=null) c.qtyRecu=q(c.qtyRecu); qObj(c.sizes);
     if(c.prix!=null) c.prix=pp(c.prix); c.unit=nu;
   });
-  (S.prets||[]).filter(x=>String(x.produit||'').toLowerCase()===p.name.toLowerCase()).forEach(x=>{x.qty=q(x.qty);});
+  (S.prets||[]).filter(x=>String(x.produit||'').toLowerCase()===p.name.toLowerCase()).forEach(x=>{x.qty=_cuQ(x.qty*(x._cuR!=null?x._cuR:f));delete x._cuR;});
   (S.attributions||[]).forEach(a=>[...(a.items||[]),...(a.pending||[])].forEach(it=>{if(it.productId===p.id&&it.qty!=null) it.qty=q(it.qty);}));
   p.unit=nu;
   if(conv){
     if(conv.packQty>0) p.packQty=conv.packQty; else delete p.packQty;
     if(conv.paletteQty>0){p.paletteQty=conv.paletteQty;p.paletteUnit=nu;} else delete p.paletteQty;
   }
-  (p.unitChanges=p.unitChanges||[]).push({date:nowIso(),from:oldUnit,to:nu,factor:f});
+  (p.unitChanges=p.unitChanges||[]).push({date:nowIso(),from:oldUnit,to:nu,factor:f,...(manual.length?{manual}:{})});
   if(!S.units) S.units=[...DEFAULT_UNITS];
   if(!S.units.includes(nu)) S.units.push(nu);
 }
@@ -2838,9 +2926,11 @@ async function cuApply(){
   if(!nu){toast('⚠ Indique la nouvelle unité','error');return;}
   if(!(f>0)||f===1){toast('⚠ Indique combien de '+nu+' dans 1 '+p.unit,'error');return;}
   const conv={packQty:parseFloat(document.getElementById('cu-pack-qty').value)||0,paletteQty:parseFloat(document.getElementById('cu-palette-qty').value)||0};
-  const ok=await confirm2('🔁 Changer d\'unité',`${p.name} : 1 ${p.unit} = ${f} ${nu}.\nStock ${p.qty} ${p.unit} → ${_cuQ(p.qty*f)} ${nu}.\nToutes les quantités ×${f}, tous les prix ÷${f}. Les montants en € ne changent pas.`,'Convertir');
+  const ov={..._cuOv}, nCh=Object.keys(ov).length;
+  const ok=await confirm2('🔁 Changer d\'unité',`${p.name} : 1 ${p.unit} = ${f} ${nu}.\nStock ${p.qty} ${p.unit} → ${_cuNewQty(p,f,ov)} ${nu}.\nQuantités ×${f}, prix ÷${f}${nCh?` (sauf ${nCh} ligne(s) corrigée(s) à la main)`:''}. Les montants en € ne changent pas.`,'Convertir');
   if(!ok) return;
-  convertProductUnit(p,f,nu,conv);
+  convertProductUnit(p,f,nu,conv,ov);
+  _cuOv={};
   save();
   switchZone(currentZone);
   openDetail(p.id);
