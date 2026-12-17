@@ -35,6 +35,7 @@ App de gestion de stock (français) : un seul fichier `index.html` (~11 000 lign
 - Zones + barre du bas : Entrepôt, Vêtements (mode `vet-mode` avec onglets), Office, Stats, Prêts, **🚚 Livraisons**, **⏳ En cours**, Alertes, Dons, Réglages.
 - Onglets Vêtements : Zone, Packs, Distribution (cases « À distribuer » / « Non voulu »), Personnes, Dispo, Chaussures, Dons (🔍 Vérifier les dons), 🚚 Livraisons, 📌 À distribuer, 📏 Sans taille, ⏳ En cours.
 - Fiche produit (Historique) : 💶 Évolution des prix (modifier/supprimer/ajouter un prix daté).
+- Fiche produit (Params) : 🔁 Changer d'unité (`convertProductUnit`) : quantités ×facteur, prix ÷facteur partout (historique, prixHist, suppliers, commandes, prêts, distributions) ; montants € inchangés.
 - Stats → Vue globale : valeur du stock, **📑 Rapport annuel Excel**.
 
 ## Exports Excel (générateur maison `buildXlsx`, sans librairie)
