@@ -33,6 +33,7 @@ App de gestion de stock (français) : un seul fichier `index.html` (~11 000 lign
 
 ## Fonctions / écrans principaux
 - Zones + barre du bas : Entrepôt, Vêtements (mode `vet-mode` avec onglets), Office, Stats, Prêts, **🚚 Livraisons**, **⏳ En cours**, Alertes, Dons, Réglages.
+- Fenêtre « Modifier la livraison » (`openEditLiv`) : 🗑 Supprimer / ⏳ Remettre en cours (`livDeleteOrPending`) : retire l'effet stock, rend les dons repris, retire le prix daté ; « en cours » réouvre la commande `cmdId` ou en crée une.
 - Onglets Vêtements : Zone, Packs, Distribution (cases « À distribuer » / « Non voulu »), Personnes, Dispo, Chaussures, Dons (🔍 Vérifier les dons), 🚚 Livraisons, 📌 À distribuer, 📏 Sans taille, ⏳ En cours.
 - Fiche produit (Historique) : 💶 Évolution des prix (modifier/supprimer/ajouter un prix daté).
 - Fiche produit (Params) : 🔁 Changer d'unité (`convertProductUnit`) : quantités ×facteur, prix ÷facteur partout (historique, prixHist, suppliers, commandes, prêts, distributions) ; montants € inchangés. Liste « ligne par ligne » : chaque ligne d'historique peut recevoir une autre valeur (`_cuOv`), le montant € de la ligne reste identique et son prix unitaire est recalculé (prixHist / fournisseur suivent).
