@@ -6505,8 +6505,14 @@ function openEditLiv(zk,pid,hid){
     <div style="font-size:11px;color:var(--text2);margin-bottom:14px">« Inchangé » : modifier le prix, la date ou le fournisseur ne rajoute rien au stock.</div>
     <button id="el-ok" class="btn-primary btn-green">💾 Enregistrer</button>
     <button id="el-cancel" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #e5e7eb;border-radius:12px;background:#fff;font-size:13px;cursor:pointer;font-family:inherit;color:#6b7280">Annuler</button>
+    <div style="display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb">
+      <button id="el-encours" style="flex:1;padding:10px;border:1.5px solid #2563eb;border-radius:12px;background:#eff6ff;color:#2563eb;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">⏳ Remettre en cours</button>
+      <button id="el-del" style="flex:1;padding:10px;border:1.5px solid #fca5a5;border-radius:12px;background:#fef2f2;color:var(--red);font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">🗑 Supprimer</button>
+    </div>
   </div>`;
   document.body.appendChild(box);
+  box.querySelector('#el-del').onclick=()=>livDeleteOrPending(zk,p,h,false,box);
+  box.querySelector('#el-encours').onclick=()=>livDeleteOrPending(zk,p,h,true,box);
   const curQty=()=>sized?[...box.querySelectorAll('.el-sz')].reduce((a,i)=>a+Math.max(0,parseInt(i.value)||0),0):Math.max(0,parseFloat(box.querySelector('#el-qty').value)||0);
   const unitLine=()=>{const t=Math.max(0,parseFloat(box.querySelector('#el-prix').value)||0),q=curQty();box.querySelector('#el-unit').textContent=t>0&&q>0?`= ${fmtMoney(t/q,(lk&&lk.devise)||'EUR')} par ${p.unit||'unité'}`:'';};
   const sum=()=>{const e=box.querySelector('#el-sum');if(e)e.textContent='— total '+curQty();unitLine();};
@@ -6551,6 +6557,49 @@ function openEditLiv(zk,pid,hid){
     save(); box.remove(); _livRefresh();
     toast('✅ Livraison modifiée','success');
   };
+}
+
+// Supprime une livraison enregistrée (ou la remet « en cours de livraison ») :
+// retire son effet sur le stock, rend les dons repris, retire son prix daté.
+function _livStockAfterRemove(p,h){
+  const c=JSON.parse(JSON.stringify(p)); const hc=c.history.find(x=>x.id===h.id);
+  releaseAbsorb(c,hc); c.history=c.history.filter(x=>x.id!==h.id); recalcQty(c); return c.qty;
+}
+function _livRemove(p,h){
+  const eff=livStockEffect(p,h);
+  if(p.sizes) Object.entries(eff).forEach(([k,v])=>{if(k!=='_') p.sizes[k]=Math.max(0,(p.sizes[k]||0)-v);});
+  releaseAbsorb(p,h);
+  if(h.prix>0){
+    const cur=getProductPrice(p);
+    syncHistFromDelivery(p,{date:h.date,prix:0},h.prix);   // retire la ligne de prix créée par cette livraison
+    // si le prix actuel venait de cette livraison, on revient au dernier prix daté restant
+    if(cur&&Math.abs(cur.prix-h.prix)<1e-9&&(p.prixHist||[]).length){
+      const last=(p.prixHist||[]).filter(x=>x.prix>0).sort((a,b)=>new Date(a.date)-new Date(b.date)).pop();
+      if(last){let i=_priceIdx(p);if(i<0)i=0;if(p.suppliers&&p.suppliers[i]){p.suppliers[i].prix=last.prix;p.suppliers[i].devise=last.devise||'EUR';}}
+    }
+  }
+  p.history=p.history.filter(x=>x.id!==h.id);
+  recalcQty(p);
+}
+async function livDeleteOrPending(zk,p,h,toPending,box){
+  const before=p.qty, after=_livStockAfterRemove(p,h);
+  const dd=_fdFr(String(h.date).slice(0,10));
+  const stockTxt=Math.abs(after-before)>1e-9?`Stock : ${before} → ${after} ${p.unit||''}.`:`Le stock ne change pas (${before} ${p.unit||''}) : livraison ${h.noStock?'non ajoutée au stock':'antérieure au dernier inventaire'}.`;
+  const msg=`${p.name} · ${dd} · ${h.qty} ${p.unit||''}${h.prix>0?' · '+fmtMoney(h.qty*h.prix,h.devise):''}\n${stockTxt}`+
+    (toPending?`\nElle passe dans « ⏳ En cours » : elle comptera en stock quand tu cliqueras « Livré ».`:`\nCette action ne peut pas être annulée.`);
+  const ok=await confirm2(toPending?'⏳ Remettre en cours de livraison ?':'🗑 Supprimer cette livraison ?',msg,toPending?'Remettre en cours':'Supprimer');
+  if(!ok) return;
+  if(toPending){
+    if(!S.livraisonsEnCours) S.livraisonsEnCours=[];
+    const old=h.cmdId&&S.livraisonsEnCours.find(c=>c.id===h.cmdId);
+    const data={zone:zk,pid:p.id,name:p.name,unit:p.unit,qty:h.qty,...(h.sizes?{sizes:{...h.sizes}}:{}),
+      ...(h.prix>0?{prix:h.prix,devise:h.devise||'EUR'}:{}),...(h.fournisseur?{fournisseur:h.fournisseur}:{}),status:'encours'};
+    if(old){ Object.assign(old,data); delete old.dateRecu; delete old.qtyRecu; if(!h.sizes) delete old.sizes; if(!(h.prix>0)){delete old.prix;delete old.devise;} }
+    else S.livraisonsEnCours.push({id:uid(),...data,dateCommande:String(h.date).slice(0,10)});
+  }
+  _livRemove(p,h);
+  save(); if(box) box.remove(); _livRefresh();
+  toast(toPending?`⏳ ${p.name} remis en cours de livraison`:'🗑 Livraison supprimée','success');
 }
 
 // ===== LIVRAISONS EN COURS =====
