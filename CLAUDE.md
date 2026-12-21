@@ -42,7 +42,7 @@ App de gestion de stock (français) : un seul fichier `index.html` (~11 000 lign
 ## Exports Excel (générateur maison `buildXlsx`, sans librairie)
 - Styles : `title, sub, head, int, dec, dec1, date, total, totalInt, totalDec, warn, txt, input (jaune), inputInt, pct, totalPct`. Supporte formules (`{f:…}`, sans valeur en cache → recalcul à l'ouverture), listes déroulantes (`validations`), colonnes/lignes/feuilles masquées, graphiques en lignes (`charts`), `filter:{row,cols,lastRow}`.
 - Totaux sous les tableaux en `SUBTOTAL(109/103/101)` (suivent le filtre) ; le filtre s'arrête à la dernière ligne de données.
-- Rapport annuel : Résumé, une feuille par zone, Évolution des prix, Vêtements par taille, Livraisons (toutes + par zone), **Données** (modifiable, cases jaunes) + Listes (masquée), **Analyse** (produit / année / mois 01-12, tableau horizontal, 3 graphiques).
+- Rapport annuel : Résumé, une feuille par zone, Évolution des prix, Vêtements par taille, Livraisons (toutes + par zone), **Données** (modifiable, cases jaunes) + Listes (masquée), **Analyse** (produit / année / mois 01-12, tableau horizontal, 3 graphiques). **Comparaison** (2 produits : utilisé, écart, coût, commandes, stock, prix, évolution % ; 4 graphiques à 2 courbes, noms de séries lus dans les cellules `nameRef`).
 - Export Stats (`exportConsoXLSX`) : Résumé, par mois, livraisons, entre inventaires, par taille. CSV gardés pour Dispo / Stock tailles.
 
 ## Tests (dans le dossier scratchpad de la session, à recréer si effacé)

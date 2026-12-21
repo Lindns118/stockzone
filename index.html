@@ -5491,7 +5491,7 @@ function _zipStore(files){
 // sheets: [{name, cols:[largeurs], rows:[[cellule…]], freeze:n°ligne, filter:{row,cols}}]
 // cellule : valeur simple ou {v, s:'title'|'sub'|'head'|'int'|'dec'|'dec1'|'date'|'total'|'totalInt'|'totalDec'|'warn'|'section'}
 function buildXlsx(sheets){
-  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16,inputInt:17,inputDate:18,inputTxt:19};
+  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16,inputInt:17,inputDate:18,inputTxt:19,p1Lbl:20,p1Dec1:21,p1Dec:22,p1Pct:23,p2Lbl:24,p2Dec1:25,p2Dec:26,p2Pct:27};
   const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
   const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
   const sheetXml=sh=>{
@@ -5528,9 +5528,9 @@ function buildXlsx(sheets){
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
    +'<numFmts count="4"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.0"/><numFmt numFmtId="167" formatCode="+0.0%;-0.0%;0.0%"/></numFmts>'
    +'<fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF1A1F6E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FFB45309"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font></fonts>'
-   +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill></fills>'
+   +'<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/><bgColor indexed="64"/></patternFill></fill></fills>'
    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders>'
-   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="20">'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="28">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
@@ -5551,6 +5551,14 @@ function buildXlsx(sheets){
    +'<xf numFmtId="1" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'<xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
+   +'<xf numFmtId="0" fontId="3" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="166" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="165" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="167" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="0" fontId="3" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="166" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="165" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
+   +'<xf numFmtId="167" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
@@ -5571,7 +5579,7 @@ function buildXlsx(sheets){
       cN++; const c=cN;
       anchors+=`<xdr:twoCellAnchor><xdr:from><xdr:col>${ch.from[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.from[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>${ch.to[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.to[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${j+2}" name="Graphique ${j+1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${j+1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`;
       drels+=`<Relationship Id="rId${j+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${c}.xml"/>`;
-      const ser=ch.series.map((se,k)=>`<c:ser><c:idx val="${k}"/><c:order val="${k}"/><c:tx><c:v>${esc(se.name)}</c:v></c:tx><c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill></c:spPr></c:marker><c:cat><c:strRef><c:f>${esc(ch.cat)}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>${esc(se.ref)}</c:f></c:numRef></c:val><c:smooth val="0"/></c:ser>`).join('');
+      const ser=ch.series.map((se,k)=>`<c:ser><c:idx val="${k}"/><c:order val="${k}"/>${se.nameRef?`<c:tx><c:strRef><c:f>${esc(se.nameRef)}</c:f></c:strRef></c:tx>`:`<c:tx><c:v>${esc(se.name)}</c:v></c:tx>`}<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${se.color}"/></a:solidFill></c:spPr></c:marker><c:cat><c:strRef><c:f>${esc(ch.cat)}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>${esc(se.ref)}</c:f></c:numRef></c:val><c:smooth val="0"/></c:ser>`).join('');
       files.push({name:`xl/charts/chart${c}.xml`,data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="fr-FR" sz="1200" b="1"/><a:t>${esc(ch.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${ser}<c:marker val="1"/><c:axId val="5001"/><c:axId val="5002"/></c:lineChart><c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:crossAx val="5002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E5E7EB"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${esc(ch.yFmt||'General')}" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="0"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`});
       ctExtra.push(`<Override PartName="/xl/charts/chart${c}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
     });
@@ -6247,7 +6255,7 @@ function exportAnnualXLSX(year){
     // --- Feuille Données : une ligne par produit × année × mois ; cases jaunes modifiables, coûts en formules
     const dRows=top('Données mensuelles par produit','modifiez les cases jaunes (quantités, stock, prix) : les coûts, l\'Analyse et ses graphiques se recalculent');
     dRows.push(H(['Produit','Zone','Unité','Année','Mois','Utilisé','Commandes (livré)','Stock fin de mois','Prix unitaire (€)','Coût utilisé (€)','Coût commandes (€)','Valeur stock (€)']));
-    const refs=[]; let best=null,bestUse=-1;
+    const refs=[]; let best=null,bestUse=-1,second=null,bestUse2=-1;
     prods.forEach(o=>{
       const p=o.p, key=keyOf(o); let tot=0;
       years.forEach(y=>{
@@ -6266,7 +6274,7 @@ function exportAnnualXLSX(year){
       const ph=(p.prixHist||[]).filter(x=>x.prix>0&&(x.devise||'EUR')==='EUR').sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
       const cur=getProductPrice(p);
       refs.push(fl?fl.prix:ph?ph.prix:(cur&&cur.devise==='EUR'?cur.prix:''));
-      if(tot>bestUse){bestUse=tot;best=key;}
+      if(tot>bestUse){second=best;bestUse2=bestUse;bestUse=tot;best=key;} else if(tot>bestUse2){bestUse2=tot;second=key;}
     });
     const d1=5, dN=dRows.length;
     sheets.push({name:'Données',rows:dRows,cols:[28,14,10,8,7,11,14,14,14,14,16,14],freeze:4,filter:{row:4,cols:12,lastRow:Math.max(dN,4)}});
@@ -6323,6 +6331,52 @@ function exportAnnualXLSX(year){
         {title:'Prix en vigueur (€)',from:[7,top0],to:[14,top0+20],cat,yFmt:'#,##0.00 "€"',series:[{name:'Prix (€)',ref:rowRef(gP),color:'7C3AED'}]},
         {title:'Évolution du prix par rapport à la 1re livraison',from:[0,top0+21],to:[7,top0+40],cat,yFmt:'+0%;-0%;0%',series:[{name:'Évolution',ref:rowRef(gE),color:'EA580C'}]}
       ]});
+    // --- Comparaison de 2 produits (mêmes données que l'Analyse)
+    {
+      const CN='Comparaison', K=[];
+      const SUMX=(c,pcell,mcell)=>`SUMIFS(${DC(c)},${DC('A')},${pcell},${DC('D')},$B$6,${DC('E')},${mcell})`;
+      K.push([{v:'Comparer 2 produits',s:'title'}]);
+      K.push([{v:'Choisissez les 2 produits, l\'année et les mois dans les cases jaunes. Attention : si les unités sont différentes, comparez plutôt les coûts (€) et l\'évolution du prix (%).',s:'sub'}]);
+      K.push([]);
+      K.push([{v:'Produit 1',s:'p1Lbl'},{v:best||(prods[0]?keyOf(prods[0]):''),s:'input'},{f:`IFERROR(INDEX(${DC('C')},MATCH($B$4,${DC('A')},0)),"")`,s:'txt'}]);
+      K.push([{v:'Produit 2',s:'p2Lbl'},{v:second||(prods[1]?keyOf(prods[1]):best||''),s:'input'},{f:`IFERROR(INDEX(${DC('C')},MATCH($B$5,${DC('A')},0)),"")`,s:'txt'}]);
+      K.push([{v:'Année',s:'section'},{v:year,s:'inputInt'}]);
+      K.push([{v:'Du mois (01-12)',s:'section'},{v:'01',s:'input'}]);
+      K.push([{v:'Au mois (01-12)',s:'section'},{v:lastM,s:'input'}]);
+      K.push([]);
+      const KH=K.length+1;
+      K.push([{v:'Mois',s:'head'},...MM.map((_,k)=>({f:`IFERROR(IF(VALUE($B$7)+${k}>VALUE($B$8),"",TEXT(VALUE($B$7)+${k},"00")),"")`,s:'head'})),{v:'Total',s:'head'}]);
+      const PS=(pc,st)=>(pc==='$B$4'?'p1':'p2')+({section:'Lbl',dec1:'Dec1',dec:'Dec',pct:'Pct'}[st]);
+      const lineK=(label,pcell,col,st,total)=>{const r=K.length+1;
+        K.push([{f:`${pcell}&" — ${label}"`,s:PS(pcell,'section')},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(${c}$${KH}="","",${SUMX(col,pcell,c+'$'+KH)})`,s:PS(pcell,st)};}),total?{f:`SUM(B${r}:M${r})`,s:'totalDec'}:{v:'',s:'total'}]);return r;};
+      const sec=t=>K.push([{v:t,s:'sub'}]);
+      sec('Utilisé'); const u1=lineK('utilisé','$B$4','F','dec1',1), u2=lineK('utilisé','$B$5','F','dec1',1);
+      const rD=K.length+1; K.push([{v:'Écart utilisé (1 − 2)',s:'section'},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(${c}$${KH}="","",${c}${u1}-${c}${u2})`,s:'dec1'};}),{f:`N(N${u1})-N(N${u2})`,s:'totalDec'}]);
+      sec('Coût utilisé (€)'); const cu1=lineK('coût utilisé €','$B$4','J','dec',1), cu2=lineK('coût utilisé €','$B$5','J','dec',1);
+      sec('Commandes'); const c1=lineK('commandes','$B$4','G','dec1',1), c2=lineK('commandes','$B$5','G','dec1',1);
+      sec('Stock fin de mois'); const s1=lineK('stock','$B$4','H','dec1',0), s2=lineK('stock','$B$5','H','dec1',0);
+      sec('Prix (€) et évolution par rapport à la 1re livraison');
+      const ref=pc=>`IFERROR(IF(INDEX(${LR},MATCH(${pc},${LP},0))=0,"",INDEX(${LR},MATCH(${pc},${LP},0))),"")`;
+      const prixL=pc=>{const r=K.length+1;K.push([{f:`${pc}&" — prix €"`,s:PS(pc,'section')},...MM.map((_,k)=>{const c=MC(k),x=SUMX('I',pc,c+'$'+KH);return {f:`IF(${c}$${KH}="","",IF(${x}=0,"",${x}))`,s:PS(pc,'dec')};}),{v:'',s:'total'}]);return r;};
+      const p1=prixL('$B$4'), p2=prixL('$B$5');
+      const evoL=(pc,pr)=>{const r=K.length+1;K.push([{f:`${pc}&" — évolution"`,s:PS(pc,'section')},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(OR(${c}${pr}="",${ref(pc)}=""),"",${c}${pr}/${ref(pc)}-1)`,s:PS(pc,'pct')};}),{v:'',s:'total'}]);return r;};
+      const e1=evoL('$B$4',p1), e2=evoL('$B$5',p2);
+      // lignes masquées pour les graphiques (#N/A = point non tracé)
+      K.push([]);
+      const g0=K.length+1; const gl=(src,st)=>{const r=K.length+1;K.push([{v:'(graph)',s:'txt'},...MM.map((_,k)=>{const c=MC(k);return {f:`IF(OR(${c}$${KH}="",${c}${src}=""),NA(),${c}${src})`,s:st};})]);return r;};
+      const G={u1:gl(u1,'dec1'),u2:gl(u2,'dec1'),cu1:gl(cu1,'dec'),cu2:gl(cu2,'dec'),s1:gl(s1,'dec1'),s2:gl(s2,'dec1'),e1:gl(e1,'pct'),e2:gl(e2,'pct')};
+      const rr=r=>`'${CN}'!$B$${r}:$M$${r}`, catK=`'${CN}'!$B$${KH}:$M$${KH}`, t0=K.length+2;
+      const N1=`'${CN}'!$B$4`, N2=`'${CN}'!$B$5`;
+      const two=(title,a,b,yFmt,pos)=>({title,from:pos[0],to:pos[1],cat:catK,yFmt,series:[{name:'Produit 1',nameRef:N1,ref:rr(a),color:'2563EB'},{name:'Produit 2',nameRef:N2,ref:rr(b),color:'16A34A'}]});
+      sheets.push({name:CN,rows:K,cols:[34,22,...MM.slice(1).map(()=>10),12],hiddenRows:Array.from({length:K.length-g0+1},(_,i)=>g0+i),
+        validations:[{sqref:'B4:B5',list:LP},{sqref:'B6',list:LY},{sqref:'B7:B8',list:LM}],
+        charts:[
+          two('Utilisation',G.u1,G.u2,undefined,[[0,t0],[7,t0+20]]),
+          two('Coût utilisé (€)',G.cu1,G.cu2,'#,##0 "€"',[[7,t0],[14,t0+20]]),
+          two('Stock fin de mois',G.s1,G.s2,undefined,[[0,t0+21],[7,t0+41]]),
+          two('Évolution du prix (1re livraison = 0 %)',G.e1,G.e2,'+0%;-0%;0%',[[7,t0+21],[14,t0+41]])
+        ]});
+    }
   }
   downloadBlob(buildXlsx(sheets),`rapport_annuel_stockzone_${year}.xlsx`);
   toast(`📥 Rapport ${year} généré`,'success');
