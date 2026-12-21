@@ -5491,7 +5491,7 @@ function _zipStore(files){
 // sheets: [{name, cols:[largeurs], rows:[[cellule…]], freeze:n°ligne, filter:{row,cols}}]
 // cellule : valeur simple ou {v, s:'title'|'sub'|'head'|'int'|'dec'|'dec1'|'date'|'total'|'totalInt'|'totalDec'|'warn'|'section'}
 function buildXlsx(sheets){
-  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16,inputInt:17};
+  const ST={'':0,title:1,head:2,int:3,dec:4,date:5,total:6,totalInt:7,totalDec:8,warn:9,section:10,sub:11,dec1:12,txt:13,input:14,pct:15,totalPct:16,inputInt:17,inputDate:18,inputTxt:19};
   const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
   const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
   const sheetXml=sh=>{
@@ -5516,6 +5516,8 @@ function buildXlsx(sheets){
       x+='</row>';
     });
     x+='</sheetData>';
+    // Feuille verrouillée (sans mot de passe) : seules les cases « input* » (jaunes) restent modifiables
+    if(sh.protect) x+='<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0" autoFilter="0" sort="0"/>';
     if(sh.filter) x+=`<autoFilter ref="A${sh.filter.row}:${colL(sh.filter.cols-1)}${sh.filter.lastRow||sh.filter.row}"/>`;
     if(sh.validations&&sh.validations.length) x+=`<dataValidations count="${sh.validations.length}">`+sh.validations.map(v=>`<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${v.sqref}"><formula1>${esc(v.list)}</formula1></dataValidation>`).join('')+'</dataValidations>';
     x+='<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="'+(sh.portrait?'portrait':'landscape')+'" fitToWidth="1" fitToHeight="0"/>';
@@ -5528,7 +5530,7 @@ function buildXlsx(sheets){
    +'<fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF1A1F6E"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FFB45309"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font></fonts>'
    +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E2799"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EAFF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3C4"/><bgColor indexed="64"/></patternFill></fill></fills>'
    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders>'
-   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="18">'
+   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="20">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
@@ -5547,6 +5549,8 @@ function buildXlsx(sheets){
    +'<xf numFmtId="167" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
    +'<xf numFmtId="167" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
    +'<xf numFmtId="1" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
+   +'<xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
+   +'<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1"><protection locked="0"/></xf>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files=[
     {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
@@ -5927,6 +5931,138 @@ function stockAtDate(p,date){
     else if(h.type==='don'&&h.qty>0) q-=(h.qty-(h.horsStock||0)); });
   return Math.max(0,q);
 }
+// ===== MODÈLE EXCEL VIDE À REMPLIR SOI-MÊME =====
+// Cases jaunes = à remplir ; toutes les autres cases (formules) sont verrouillées (feuilles protégées, sans mot de passe).
+// Mêmes règles que l'app : stock = dernier inventaire + livraisons après + sorties après ;
+// consommé entre 2 inventaires = début + livré − ventes/prêts − fin (les dons font partie du consommé), réparti par jour sur les mois.
+function exportTemplateXLSX(year){
+  year=year||new Date().getFullYear();
+  const NP=200, NI=1000, NL=1000, NS=1000, F0=5;                  // lignes de données à partir de la ligne 5
+  const rg=(sh,c,n)=>`'${sh}'!$${c}$${F0}:$${c}$${F0+n-1}`;
+  const P=c=>rg('Produits',c,NP), I=c=>rg('Inventaires',c,NI), L=c=>rg('Livraisons',c,NL), O=c=>rg('Sorties',c,NS);
+  const H=a=>a.map(v=>({v,s:'head'}));
+  const f=(x,s)=>({f:x,s});
+  const sub=t=>[{v:t,s:'sub'}];
+  const zones=Object.values(S.zones).map(z=>String(z.name||'').replace(/[",]/g,' ').trim()).filter(Boolean);
+  const zoneList='"'+zones.join(',').slice(0,250)+'"';
+  const sheets=[];
+  // 0. Mode d'emploi
+  sheets.push({name:"Mode d'emploi",cols:[110],portrait:true,rows:[
+    [{v:'StockZone — modèle à remplir',s:'title'}],[],
+    [{v:'Les cases JAUNES sont à remplir. Les autres cases contiennent les formules et sont verrouillées.',s:'section'}],
+    ['1. Produits : une ligne par produit (nom, zone, catégorie, unité, prix unitaire, seuil d\'alerte). Le nom doit être identique partout.'],
+    ['2. Inventaires : date + produit (liste déroulante) + quantité comptée. La consommation est calculée entre deux inventaires du même produit.'],
+    ['3. Livraisons : date + produit + quantité + prix TOTAL de la livraison (le prix unitaire est calculé). Sans prix, le prix du produit est utilisé.'],
+    ['4. Sorties : dons, ventes, prêts et retours de prêt. Les ventes et prêts sortent du stock mais ne comptent pas dans la consommation.'],
+    ['5. Récap annuel : choisis l\'année (case jaune) → livré, utilisé par mois (réparti par jour entre les inventaires), moyenne, stock et valeur.'],
+    [],
+    [{v:'Règles de calcul (les mêmes que dans l\'app)',s:'section'}],
+    ['• Stock actuel = dernier inventaire + livraisons après cet inventaire − sorties après cet inventaire (jamais en dessous de 0).'],
+    ['• Utilisé entre 2 inventaires = stock du 1er inventaire + livré entre les deux − ventes/prêts (+ retours) − stock du 2e inventaire.'],
+    ['• Les dons faits après le dernier inventaire comptent aussi comme utilisés (dans le mois du don).'],
+    ['• Une livraison datée du même jour qu\'un inventaire est considérée comme déjà comptée dans cet inventaire.'],
+    ['• Valeur = stock × prix unitaire du produit. Coût utilisé = utilisé × prix unitaire.'],
+    [],
+    [{v:'Déverrouiller une feuille : onglet Révision → Ôter la protection de la feuille (pas de mot de passe).',s:'sub'}],
+    [{v:`Capacité : ${NP} produits, ${NI} inventaires, ${NL} livraisons, ${NS} sorties.`,s:'sub'}]
+  ]});
+  // 1. Produits
+  {
+    const rows=[[{v:'Produits',s:'title'}],sub('Remplis les cases jaunes. Stock, valeur et alerte se calculent avec les feuilles Inventaires, Livraisons et Sorties.'),[],
+      H(['Produit','Zone','Catégorie','Unité','Prix unitaire (€)','Seuil d\'alerte','Dernier inventaire','Stock compté','Livré depuis','Sorties depuis','Stock actuel','Valeur stock (€)','Alerte'])];
+    for(let r=F0;r<F0+NP;r++) rows.push([{v:'',s:'inputTxt'},{v:'',s:'inputTxt'},{v:'',s:'inputTxt'},{v:'',s:'inputTxt'},{v:'',s:'input'},{v:'',s:'input'},
+      f(`IF($A${r}="","",IF(_xlfn.MAXIFS(${I('A')},${I('B')},$A${r})=0,"",_xlfn.MAXIFS(${I('A')},${I('B')},$A${r})))`,'date'),
+      f(`IF(OR($A${r}="",G${r}=""),"",SUMIFS(${I('C')},${I('B')},$A${r},${I('A')},G${r}))`,'dec'),
+      f(`IF($A${r}="","",SUMIFS(${L('C')},${L('B')},$A${r},${L('A')},">"&N(G${r})))`,'dec'),
+      f(`IF($A${r}="","",SUMIFS(${O('F')},${O('B')},$A${r},${O('A')},">"&N(G${r})))`,'dec'),
+      f(`IF($A${r}="","",MAX(0,N(H${r})+I${r}+J${r}))`,'dec'),
+      f(`IF(OR($A${r}="",$E${r}=""),"",K${r}*$E${r})`,'dec'),
+      f(`IF(OR($A${r}="",$F${r}=""),"",IF(K${r}<=$F${r},"⚠ à commander",""))`,'warn')]);
+    const last=F0+NP-1;
+    rows.push([{v:'TOTAL',s:'total'},f(`SUBTOTAL(103,A${F0}:A${last})&" produits"`,'total'),...Array(9).fill({v:'',s:'total'}),f(`SUBTOTAL(109,L${F0}:L${last})`,'totalDec'),{v:'',s:'total'}]);
+    sheets.push({name:'Produits',rows,cols:[30,14,16,10,13,11,13,12,12,12,12,14,16],freeze:4,protect:true,filter:{row:4,cols:13,lastRow:last},
+      validations:[{sqref:`B${F0}:B${last}`,list:zoneList}]});
+  }
+  // 2. Inventaires
+  {
+    const rows=[[{v:'Inventaires',s:'title'}],sub('Date + produit (liste) + quantité comptée. L\'utilisé est calculé depuis l\'inventaire précédent du même produit.'),[],
+      H(['Date','Produit','Quantité comptée','Inventaire précédent','Stock précédent','+ Livré entre','Ventes / prêts entre','= Utilisé','Nb jours','Moy. / jour','Moy. / mois','(calcul)','(calcul)'])];
+    const A=`$A$${F0}:$A$${F0+NI-1}`, B=`$B$${F0}:$B$${F0+NI-1}`, C=`$C$${F0}:$C$${F0+NI-1}`;
+    for(let r=F0;r<F0+NI;r++) rows.push([{v:'',s:'inputDate'},{v:'',s:'inputTxt'},{v:'',s:'input'},
+      f(`IF(OR($A${r}="",$B${r}=""),"",IF(_xlfn.MAXIFS(${A},${B},$B${r},${A},"<"&$A${r})=0,"",_xlfn.MAXIFS(${A},${B},$B${r},${A},"<"&$A${r})))`,'date'),
+      f(`IF(D${r}="","",SUMIFS(${C},${B},$B${r},${A},D${r}))`,'dec'),
+      f(`IF(D${r}="","",SUMIFS(${L('C')},${L('B')},$B${r},${L('A')},">"&D${r},${L('A')},"<="&$A${r}))`,'dec'),
+      f(`IF(D${r}="","",SUMIFS(${O('G')},${O('B')},$B${r},${O('A')},">"&D${r},${O('A')},"<="&$A${r}))`,'dec'),
+      f(`IF(D${r}="","",E${r}+F${r}+G${r}-$C${r})`,'dec'),
+      f(`IF(D${r}="","",$A${r}-D${r})`,'txt'),
+      f(`IF(OR(D${r}="",N(I${r})<=0),"",H${r}/I${r})`,'dec'),
+      f(`IF(J${r}="","",J${r}*30.44)`,'dec1'),
+      f(`IF(D${r}="",0,D${r})`,'txt'),
+      f(`IF(J${r}="",0,MAX(0,J${r}))`,'txt')]);
+    sheets.push({name:'Inventaires',rows,cols:[12,30,13,13,12,12,13,12,9,11,11,8,8],freeze:4,protect:true,hiddenCols:[11,12],filter:{row:4,cols:11,lastRow:F0+NI-1},
+      validations:[{sqref:`B${F0}:B${F0+NI-1}`,list:P('A')}]});
+  }
+  // 3. Livraisons
+  {
+    const rows=[[{v:'Livraisons',s:'title'}],sub('Date + produit + quantité + prix TOTAL de la livraison. Sans prix, le prix unitaire du produit est utilisé.'),[],
+      H(['Date','Produit','Quantité','Prix total (€)','Fournisseur','Prix unitaire (€)','Montant (€)','Zone','Année','Mois'])];
+    for(let r=F0;r<F0+NL;r++){
+      const pp=`INDEX(${P('E')},MATCH($B${r},${P('A')},0))`;
+      rows.push([{v:'',s:'inputDate'},{v:'',s:'inputTxt'},{v:'',s:'input'},{v:'',s:'input'},{v:'',s:'inputTxt'},
+      f(`IF(OR($B${r}="",N($C${r})=0),"",IF($D${r}<>"",$D${r}/$C${r},IF(N(IFERROR(${pp},0))=0,"",${pp})))`,'dec'),
+      f(`IF(F${r}="","",IF($D${r}<>"",$D${r},$C${r}*F${r}))`,'dec'),
+      f(`IF($B${r}="","",IFERROR(INDEX(${P('B')},MATCH($B${r},${P('A')},0))&"",""))`,'txt'),
+      f(`IF($A${r}="","",YEAR($A${r}))`,'txt'),
+      f(`IF($A${r}="","",MONTH($A${r}))`,'txt')]);
+    }
+    const last=F0+NL-1;
+    rows.push([{v:'TOTAL',s:'total'},f(`SUBTOTAL(103,B${F0}:B${last})&" livraisons"`,'total'),...Array(4).fill({v:'',s:'total'}),f(`SUBTOTAL(109,G${F0}:G${last})`,'totalDec'),...Array(3).fill({v:'',s:'total'})]);
+    sheets.push({name:'Livraisons',rows,cols:[12,30,11,13,20,13,13,14,8,7],freeze:4,protect:true,filter:{row:4,cols:10,lastRow:last},
+      validations:[{sqref:`B${F0}:B${last}`,list:P('A')}]});
+  }
+  // 4. Sorties
+  {
+    const rows=[[{v:'Sorties',s:'title'}],sub('Dons, ventes, prêts (et retours). Tous sortent du stock ; seuls les dons comptent comme utilisés.'),[],
+      H(['Date','Produit','Type','Quantité','Personne / remarque','Effet sur le stock','Ventes / prêts'])];
+    for(let r=F0;r<F0+NS;r++) rows.push([{v:'',s:'inputDate'},{v:'',s:'inputTxt'},{v:'',s:'inputTxt'},{v:'',s:'input'},{v:'',s:'inputTxt'},
+      f(`IF(OR($B${r}="",N($D${r})=0),"",IF($C${r}="Retour de prêt",$D${r},-$D${r}))`,'dec'),
+      f(`IF(F${r}="","",IF(OR($C${r}="Don",$C${r}=""),0,F${r}))`,'dec')]);
+    sheets.push({name:'Sorties',rows,cols:[12,30,15,11,26,14,13],freeze:4,protect:true,filter:{row:4,cols:7,lastRow:F0+NS-1},
+      validations:[{sqref:`B${F0}:B${F0+NS-1}`,list:P('A')},{sqref:`C${F0}:C${F0+NS-1}`,list:'"Don,Vente,Prêt,Retour de prêt"'}]});
+  }
+  // 5. Récap annuel (en-tête ligne 5 ; lignes 3-4 masquées = bornes de chaque mois)
+  {
+    const MN=['01','02','03','04','05','06','07','08','09','10','11','12'], MC=['G','H','I','J','K','L','M','N','O','P','Q','R'];
+    const rows=[[{v:'Récap annuel',s:'title'}],
+      [{v:'Année',s:'head'},{v:year,s:'inputInt'},{v:'← change l\'année ici',s:'sub'}],
+      [{v:'(début mois)',s:'txt'},'','','','','',...MN.map((m,i)=>f(`DATE($B$2,${i+1},1)-1`,'txt'))],
+      [{v:'(fin mois)',s:'txt'},'','','','','',...MN.map((m,i)=>f(`DATE($B$2,${i+2},1)-1`,'txt'))],
+      H(['Produit','Zone','Unité','Prix unitaire (€)','Livré (qté)','Livré (€)',...MN,'Utilisé (total)','Utilisé (€)','Moy. / mois','Stock actuel','Valeur stock (€)'])];
+    const R0=6, IA=I('A'), IL=I('L'), IM=I('M'), IB=I('B');
+    for(let k=0;k<NP;k++){
+      const r=R0+k, pr=F0+k;
+      const ov=c=>`(((${IA}<${c}$4)*${IA}+(${IA}>=${c}$4)*${c}$4)-((${IL}>${c}$3)*${IL}+(${IL}<=${c}$3)*${c}$3))`;
+      rows.push([f(`IF(Produits!$A$${pr}="","",Produits!$A$${pr})`,'txt'),
+        f(`IF($A${r}="","",Produits!$B$${pr}&"")`,'txt'),
+        f(`IF($A${r}="","",Produits!$D$${pr}&"")`,'txt'),
+        f(`IF(OR($A${r}="",Produits!$E$${pr}=""),"",Produits!$E$${pr})`,'dec'),
+        f(`IF($A${r}="","",SUMIFS(${L('C')},${L('B')},$A${r},${L('I')},$B$2))`,'dec'),
+        f(`IF($A${r}="","",SUMIFS(${L('G')},${L('B')},$A${r},${L('I')},$B$2))`,'dec'),
+        ...MC.map(c=>f(`IF($A${r}="","",SUMPRODUCT((${IB}=$A${r})*${IM}*(${ov(c)}>0)*${ov(c)})-SUMIFS(${O('F')},${O('B')},$A${r},${O('G')},0,${O('A')},">"&MAX(N(Produits!$G$${pr}),${c}$3),${O('A')},"<="&${c}$4))`,'dec1')),
+        f(`IF($A${r}="","",SUM(G${r}:R${r}))`,'dec1'),
+        f(`IF(OR($A${r}="",D${r}=""),"",S${r}*D${r})`,'dec'),
+        f(`IF($A${r}="","",IF(COUNTIF(G${r}:R${r},">0")=0,0,S${r}/COUNTIF(G${r}:R${r},">0")))`,'dec1'),
+        f(`IF($A${r}="","",Produits!$K$${pr})`,'dec'),
+        f(`IF($A${r}="","",Produits!$L$${pr})`,'dec')]);
+    }
+    const last=R0+NP-1, T=c=>f(`SUBTOTAL(109,${c}${R0}:${c}${last})`,'totalDec');
+    rows.push([{v:'TOTAL',s:'total'},f(`SUMPRODUCT(SUBTOTAL(103,OFFSET(A${R0},ROW(A${R0}:A${last})-ROW(A${R0}),0))*(A${R0}:A${last}<>""))&" produits"`,'total'),
+      ...Array(3).fill({v:'',s:'total'}),T('F'),...Array(13).fill({v:'',s:'total'}),T('T'),{v:'',s:'total'},{v:'',s:'total'},T('W')]);
+    sheets.push({name:'Récap annuel',rows,cols:[30,14,10,13,11,12,...MN.map(()=>8),12,12,11,11,14],freeze:5,protect:true,hiddenRows:[3,4],filter:{row:5,cols:23,lastRow:last}});
+  }
+  downloadBlob(buildXlsx(sheets),`modele_stockzone_${year}.xlsx`);
+  toast('📥 Modèle vide téléchargé','success');
+}
 function exportAnnualXLSX(year){
   year=year||new Date().getFullYear();
   const Y=String(year), MN=['Jan','Fév','Mar','Avr','Mai','Jun','Jul','Aoû','Sep','Oct','Nov','Déc'];
@@ -6273,6 +6409,8 @@ function renderStats() {
           <select id="annual-year" style="padding:9px 10px;border-radius:10px;border:1.5px solid var(--gray2);font-size:14px">${(()=>{const ys=new Set([new Date().getFullYear()]);Object.values(S.zones).forEach(z=>z.products.forEach(p=>(p.history||[]).forEach(h=>{const y=parseInt((h.date||'').slice(0,4));if(y>2000)ys.add(y);})));(S.attributions||[]).forEach(a=>{const y=parseInt((a.date||'').slice(0,4));if(y>2000)ys.add(y);});return [...ys].sort((a,b)=>b-a).map(y=>`<option>${y}</option>`).join('');})()}</select>
           <button onclick="exportAnnualXLSX(parseInt(document.getElementById('annual-year').value))" style="flex:1;padding:10px 14px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">📥 Télécharger le rapport Excel</button>
         </div>
+        <button onclick="exportTemplateXLSX(parseInt(document.getElementById('annual-year').value))" style="width:100%;margin-top:8px;padding:10px 14px;border:1.5px solid #16a34a;border-radius:10px;background:#f0fdf4;color:#16a34a;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📄 Modèle Excel vide à remplir soi-même</button>
+        <div style="font-size:11px;color:var(--text2);margin-top:4px">Cases jaunes à remplir (produits, inventaires, livraisons, sorties) ; formules verrouillées, le récap annuel se calcule tout seul.</div>
       </div>
       <div class="chart-card">
         <div class="cc-title">Répartition du stock actuel</div>

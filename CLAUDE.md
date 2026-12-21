@@ -37,7 +37,7 @@ App de gestion de stock (français) : un seul fichier `index.html` (~11 000 lign
 - Onglets Vêtements : Zone, Packs, Distribution (cases « À distribuer » / « Non voulu »), Personnes, Dispo, Chaussures, Dons (🔍 Vérifier les dons), 🚚 Livraisons, 📌 À distribuer, 📏 Sans taille, ⏳ En cours.
 - Fiche produit (Historique) : 💶 Évolution des prix (modifier/supprimer/ajouter un prix daté).
 - Fiche produit (Params) : 🔁 Changer d'unité (`convertProductUnit`) : quantités ×facteur, prix ÷facteur partout (historique, prixHist, suppliers, commandes, prêts, distributions) ; montants € inchangés. Liste « ligne par ligne » : chaque ligne d'historique peut recevoir une autre valeur (`_cuOv`), le montant € de la ligne reste identique et son prix unitaire est recalculé (prixHist / fournisseur suivent).
-- Stats → Vue globale : valeur du stock, **📑 Rapport annuel Excel**.
+- Stats → Vue globale : valeur du stock, **📑 Rapport annuel Excel**. **📄 Modèle Excel vide** (`exportTemplateXLSX`) : feuilles Produits / Inventaires / Livraisons / Sorties à remplir (cases jaunes, `inputTxt`/`inputDate`) + Récap annuel en formules ; feuilles protégées (`protect:true`, sans mot de passe). Fonctions récentes en `_xlfn.` (MAXIFS).
 
 ## Exports Excel (générateur maison `buildXlsx`, sans librairie)
 - Styles : `title, sub, head, int, dec, dec1, date, total, totalInt, totalDec, warn, txt, input (jaune), inputInt, pct, totalPct`. Supporte formules (`{f:…}`, sans valeur en cache → recalcul à l'ouverture), listes déroulantes (`validations`), colonnes/lignes/feuilles masquées, graphiques en lignes (`charts`), `filter:{row,cols,lastRow}`.
